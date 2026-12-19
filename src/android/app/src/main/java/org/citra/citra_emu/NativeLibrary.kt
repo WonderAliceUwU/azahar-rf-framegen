@@ -344,6 +344,12 @@ object NativeLibrary {
      */
     external fun takeBundledModNotice(): String
 
+    /**
+     * The emulated display's multiplier of the game booted (1: 60 Hz): the largest of its chosen
+     * built-in mods' and of the user's own mods' in load/mods (a "refresh" file or mod.ini line)
+     */
+    external fun getRefreshMultiplier(): Int
+
     private var coreErrorAlertResult = false
     private val coreErrorAlertLock = Object()
 

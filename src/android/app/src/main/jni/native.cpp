@@ -1553,4 +1553,9 @@ jstring JNICALL Java_org_citra_citra_1emu_NativeLibrary_takeBundledModNotice(
     return ToJString(env, FileSys::BundledMods::TakeNotice());
 }
 
+jint JNICALL Java_org_citra_citra_1emu_NativeLibrary_getRefreshMultiplier(
+    [[maybe_unused]] JNIEnv* env, [[maybe_unused]] jobject obj) {
+    return static_cast<jint>(FileSys::BundledMods::RefreshMultiplier());
+}
+
 } // extern "C"

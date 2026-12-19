@@ -53,13 +53,14 @@ struct Use {
 
 /**
  * Picks the mods chosen for the game being started, checks each against the game's extended
- * header and against the others' code, and makes the fastest refresh rate among them the
- * emulated display's. Called on every boot: with no mod chosen, or none that fits, the display
+ * header and against the others' code, and makes the fastest refresh rate among them (and the
+ * user's own mods' in load/mods) the emulated display's. Called on every boot: with no mod chosen, or none that fits, the display
  * is at 60 Hz.
  */
 Use Begin(u64 program_id, const ExHeader_Header& exheader, std::span<const u8> code = {});
 
-/// The emulated display's multiplier the mod in use wants (1: none)
+/// The emulated display's multiplier the mod in use wants (1: none): the largest of the chosen
+/// built-in mods' and of the user's own mods' in load/mods (see FileSys::ExternalModsRefresh)
 u32 RefreshMultiplier();
 
 /// Cancels the active built-in mod (e.g. if its code patch conflicted with an external mod)

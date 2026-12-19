@@ -409,4 +409,12 @@ private:
     std::unique_ptr<FileUtil::IOFileBase> exefs_file;
 };
 
+/**
+ * The emulated display's multiplier the user's own mods for a title ask for (1: none), from a
+ * "refresh" file (an integer, 1 to 4) or a "refresh = N" line in a mod.ini, in load/mods/<TID>/
+ * and in each enabled imported mod in load/mods/<TID>/external/<ID>/; the largest of them. The
+ * way a frame-rate patch that is not built into the app (e.g. a 120 FPS code.ips) gets 2 x 60 Hz.
+ */
+u32 ExternalModsRefresh(u64 program_id);
+
 } // namespace FileSys

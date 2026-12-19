@@ -392,6 +392,10 @@ class EmulationActivity : AppCompatActivity() {
     fun onEmulationStarted() {
         emulationViewModel.setEmulationStarted(true)
         isEmulationReady = true
+        // The display at the rate the core chose once the game booted: it also counts the user's
+        // own mods in load/mods (a "refresh" file), which the choice in onCreate cannot see, and
+        // drops a built-in mod left out at boot
+        RefreshRateUtil.enforceRefreshRate(this, hz = 60f * NativeLibrary.getRefreshMultiplier())
         if (isRotationBlocked) {
             isRotationBlocked = false
             applyOrientationSettings()

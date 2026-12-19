@@ -2,6 +2,8 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -76,7 +78,57 @@ bool StretchesOverlap(const std::vector<std::pair<u32, u32>>& a,
     return false;
 }
 
+/// The refresh multiplier a mod folder asks for (with trailing '/'): its "refresh" file, else a
+/// "refresh = N" line of its mod.ini; 0 if neither
+u32 FolderRefresh(const std::string& dir) {
+    const auto parse = [](const std::string& text) -> u32 {
+        try {
+            return std::clamp<u32>(static_cast<u32>(std::stoul(text, nullptr, 0)), 1, 4);
+        } catch (const std::exception&) {
+            return 0;
+        }
+    };
+    std::string text;
+    if (FileUtil::Exists(dir + "refresh") &&
+        FileUtil::ReadFileToString(true, dir + "refresh", text) > 0) {
+        return parse(text);
+    }
+    if (!FileUtil::Exists(dir + "mod.ini") ||
+        FileUtil::ReadFileToString(true, dir + "mod.ini", text) == 0) {
+        return 0;
+    }
+    std::istringstream lines{text};
+    for (std::string line; std::getline(lines, line);) {
+        line = line.substr(0, line.find_first_of(";#"));
+        const auto equals = line.find('=');
+        if (equals == std::string::npos) {
+            continue;
+        }
+        std::string key = line.substr(0, equals);
+        key.erase(std::remove_if(key.begin(), key.end(), ::isspace), key.end());
+        if (key == "refresh") {
+            return parse(line.substr(equals + 1));
+        }
+    }
+    return 0;
+}
+
 } // namespace
+
+u32 ExternalModsRefresh(u64 program_id) {
+    const std::string mods_path =
+        fmt::format("{}mods/{:016X}/", FileUtil::GetUserPath(FileUtil::UserPath::LoadDir),
+                    GetModId(program_id));
+    u32 refresh = std::max<u32>(1, FolderRefresh(mods_path));
+    for (const auto& [id, dir] : GetEnabledExternalModDirs(program_id)) {
+        refresh = std::max(refresh, FolderRefresh(dir));
+    }
+    if (refresh > 1) {
+        LOG_INFO(Loader, "load/mods for {:016X}: the emulated display at {} Hz", program_id,
+                 60 * refresh);
+    }
+    return refresh;
+}
 
 /**
  * Get the decompressed size of an LZSS compressed ExeFS file

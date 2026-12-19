@@ -29,6 +29,9 @@ std::mutex mutex;
 std::string root;
 std::string notice;
 std::atomic<u32> refresh_multiplier{1};
+/// What the user's own mods in load/mods ask for (see ExternalModsRefresh), kept apart: a built-in
+/// mod cancelled for conflicting with one of them leaves it
+std::atomic<u32> external_refresh{1};
 
 /// Where in the extended header the .bss size is (left out of the header's check: the mod
 /// raises it itself)
@@ -390,6 +393,7 @@ void SetRoot(std::string new_root) {
 Use Begin(u64 program_id, const ExHeader_Header& exheader, std::span<const u8> code) {
     std::scoped_lock lock{mutex};
     refresh_multiplier = 1;
+    external_refresh = FileSys::ExternalModsRefresh(program_id);
     known.clear();
     if (root.empty()) {
         return {};
@@ -515,7 +519,8 @@ Use Begin(u64 program_id, const ExHeader_Header& exheader, std::span<const u8> c
 }
 
 u32 RefreshMultiplier() {
-    return refresh_multiplier.load(std::memory_order_relaxed);
+    return std::max(refresh_multiplier.load(std::memory_order_relaxed),
+                    external_refresh.load(std::memory_order_relaxed));
 }
 
 void Cancel() {
