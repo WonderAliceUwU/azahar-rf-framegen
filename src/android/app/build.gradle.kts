@@ -21,7 +21,7 @@ plugins {
  * next 680 years.
  */
 val autoVersion = (((System.currentTimeMillis() / 1000) - 1451606400) / 10).toInt()
-val abiFilter = listOf("arm64-v8a", "x86_64")
+val abiFilter = listOf("arm64-v8a")
 
 val downloadedJniLibsPath = "${layout.buildDirectory.get().asFile.path}/downloadedJniLibs"
 
@@ -232,7 +232,9 @@ android {
             versionNameSuffix = "-vanilla"
             // This is a personal fork: a package name of its own, so that it installs alongside
             // Azahar (org.azahar_emu.azahar). Its name is in src/vanilla/res.
-            applicationId = "io.github.rfandango.azahar"
+            // Build of the external-refresh branch for a 120 Hz screen: an id and name of its own,
+            // so that it installs next to the release azahar-rf
+            applicationId = "io.github.rfandango.azahar.rf120"
         }
         register("googlePlay") {
             dimension = "version"
