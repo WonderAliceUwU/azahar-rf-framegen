@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <queue>
@@ -71,6 +72,8 @@ struct Frame {
     /// The images it was made to be like, see PresentWindow::image_generation
     u32 generation{};
 };
+
+class FrameGen;
 
 class PresentWindow final {
 public:
@@ -237,6 +240,36 @@ private:
     bool is_main_window{};
     VideoCore::FramePacer pacer;
     std::unique_ptr<FrontBuffer> front_buffer;
+#ifdef ANDROID
+    /// Frame generation (main window, images copied into the swapchain): one generated image
+    /// shown before each composited one, each with its own submission
+    std::unique_ptr<FrameGen> frame_gen;
+    struct FrameGenSlot {
+        vk::CommandBuffer cmdbuf;
+        vk::Fence done;
+    };
+    vk::CommandPool frame_gen_pool{};
+    std::array<FrameGenSlot, 3> frame_gen_slots{};
+    u32 frame_gen_next{};
+    /// What the display reports of the images it showed, logged every 5 s
+    struct FrameGenStats {
+        u64 since{};
+        u64 last{};
+        u32 generated{};
+        u32 real{};
+        std::array<u32, 5> refreshes{}; ///< images by how many refreshes after the one before
+        u64 second_since{};             ///< (The overlay's, over a second)
+        u32 second_generated{};
+        u32 second_real{};
+    } frame_gen_stats;
+    bool frame_gen_slow_display_logged{};
+    /// The GPU time of the generation (into the chain, its passes)
+    std::unique_ptr<GpuSpanMeter> frame_gen_meter;
+    void NoteShownForStats(const vk::PastPresentationTimingGOOGLE& timing, bool generated);
+    /// Records and submits the generation for frame (taking its render_ready) and presents the
+    /// generated image if there is one. False when it did nothing (frame generation unusable)
+    bool PresentGenerated(Frame* frame, const std::function<void(bool)>& recreate_swapchain);
+#endif
     /// Whether the swapchain shows every image and tells when, which pacing needs
     std::atomic_bool can_pace{};
     u32 next_present_id{};

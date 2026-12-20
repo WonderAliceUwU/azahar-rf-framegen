@@ -15,6 +15,7 @@
 #include <core/system_titles.h>
 
 #include <core/hle/service/cfg/cfg.h>
+#include "video_core/renderer_vulkan/frame_gen/frame_gen_settings.h"
 #include "audio_core/dsp_interface.h"
 #include "common/arch.h"
 #include "common/checked.h"
@@ -1188,6 +1189,12 @@ jdoubleArray Java_org_citra_citra_1emu_NativeLibrary_getPerfStats(JNIEnv* env,
     }
 
     return j_stats;
+}
+
+// Frame generation (video_core/renderer_vulkan/frame_gen/frame_gen_settings.h)
+jdouble Java_org_citra_citra_1emu_NativeLibrary_getFrameGenShownFps([[maybe_unused]] JNIEnv* env,
+                                                                    [[maybe_unused]] jobject obj) {
+    return Vulkan::FrameGenConfig::ShownRate();
 }
 
 void Java_org_citra_citra_1emu_NativeLibrary_setHitchOverlayEnabled([[maybe_unused]] JNIEnv* env,

@@ -278,6 +278,24 @@ if (ENABLE_VULKAN)
         shader/generator/spv_vs_shader_gen.h
     )
     target_link_libraries(video_core PRIVATE vulkan-headers vma sirit SPIRV glslang)
+    if (ANDROID AND NOT ENABLE_LIBRETRO)
+        # Frame generation (LSFG): GPL-3.0-or-later, so an APK with it is GPL-3.0-or-later
+        target_sources(video_core PRIVATE
+            renderer_vulkan/frame_gen/frame_gen_settings.h
+            renderer_vulkan/frame_gen/lsfg.h
+            renderer_vulkan/frame_gen/lsfg_chain.c
+            renderer_vulkan/frame_gen/lsfg_dll.c
+            renderer_vulkan/frame_gen/lsfg_shim.c
+            renderer_vulkan/frame_gen/lsfg_shim.h
+            renderer_vulkan/vk_frame_gen.cpp
+            renderer_vulkan/vk_frame_gen.h
+        )
+        set_source_files_properties(
+            renderer_vulkan/frame_gen/lsfg_chain.c
+            renderer_vulkan/frame_gen/lsfg_dll.c
+            renderer_vulkan/frame_gen/lsfg_shim.c
+            PROPERTIES COMPILE_OPTIONS "-std=gnu11;-Wno-everything" SKIP_PRECOMPILE_HEADERS ON)
+    endif()
 endif()
 
 if(ENABLE_SDL2)

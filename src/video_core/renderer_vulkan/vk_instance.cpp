@@ -435,7 +435,8 @@ bool Instance::CreateDevice() {
         vk::PhysicalDevicePipelineCreationCacheControlFeaturesEXT,
         vk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR,
         vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT,
-        vk::PhysicalDeviceFragmentShadingRateFeaturesKHR>();
+        vk::PhysicalDeviceFragmentShadingRateFeaturesKHR,
+        vk::PhysicalDeviceShaderFloat16Int8FeaturesKHR, vk::PhysicalDevice16BitStorageFeatures>();
     const vk::StructureChain properties_chain =
         physical_device
             .getProperties2<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceDriverProperties,
@@ -554,6 +555,8 @@ bool Instance::CreateDevice() {
         add_extension(VK_EXT_INDEX_TYPE_UINT8_EXTENSION_NAME, is_moltenvk,
                       "uint8 index conversion causes memory leaks in MoltenVK");
     const bool has_robustness2 = add_extension(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
+    // Frame generation (frame_gen/): its shaders use 16-bit floats
+    const bool has_float16_int8 = add_extension(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
     const bool has_fragment_shader_interlock =
         add_extension(VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME, is_nvidia,
                       "it is broken on Nvidia drivers");
@@ -640,7 +643,10 @@ bool Instance::CreateDevice() {
                 .logicOp = features.logicOp,
                 .samplerAnisotropy = features.samplerAnisotropy,
                 .fragmentStoresAndAtomics = features.fragmentStoresAndAtomics,
+                .shaderStorageImageExtendedFormats = features.shaderStorageImageExtendedFormats,
                 .shaderStorageImageMultisample = features.shaderStorageImageMultisample,
+                .shaderStorageImageWriteWithoutFormat =
+                    features.shaderStorageImageWriteWithoutFormat,
                 .shaderClipDistance = features.shaderClipDistance,
                 // ETC1 textures kept in their blocks (Instance::GetEtcBlockTraits)
                 .textureCompressionETC2 = features.textureCompressionETC2,
@@ -661,6 +667,8 @@ bool Instance::CreateDevice() {
         vk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR{},
         vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT{},
         vk::PhysicalDeviceFragmentShadingRateFeaturesKHR{},
+        vk::PhysicalDeviceShaderFloat16Int8FeaturesKHR{},
+        vk::PhysicalDevice16BitStorageFeatures{},
     };
 
 #define PROP_GET(structName, prop, property) property = properties_chain.get<structName>().prop;
@@ -771,6 +779,22 @@ bool Instance::CreateDevice() {
     } else {
         device_chain.unlink<vk::PhysicalDeviceFragmentShadingRateFeaturesKHR>();
     }
+
+    if (has_float16_int8) {
+        FEAT_SET(vk::PhysicalDeviceShaderFloat16Int8FeaturesKHR, shaderFloat16, shader_float16)
+    } else {
+        shader_float16 = false;
+        device_chain.unlink<vk::PhysicalDeviceShaderFloat16Int8FeaturesKHR>();
+    }
+    {
+        bool storage16 = false;
+        FEAT_SET(vk::PhysicalDevice16BitStorageFeatures, storageBuffer16BitAccess, storage16)
+        FEAT_SET(vk::PhysicalDevice16BitStorageFeatures, uniformAndStorageBuffer16BitAccess,
+                 storage16)
+    }
+    frame_gen_capable = shader_float16 && null_descriptor &&
+                        features.shaderStorageImageExtendedFormats &&
+                        features.shaderStorageImageWriteWithoutFormat;
 
 #undef PROP_GET
 #undef FEAT_SET

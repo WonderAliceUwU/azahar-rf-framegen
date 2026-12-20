@@ -636,6 +636,14 @@ struct Values {
     SwitchableSetting<TextureFilter> texture_filter{TextureFilter::NoFilter, Keys::texture_filter};
     SwitchableSetting<TextureSampling> texture_sampling{TextureSampling::GameControlled,
                                                         Keys::texture_sampling};
+    /// Frame generation (LSFG, Android, from the player's own Lossless.dll): one image generated
+    /// between each two. Screens: 0 off, 1 top, 2 both. Flow: the motion estimation's resolution
+    /// (%). Scale: the resolution it works at (% of the screen). UI: how readily parts of the
+    /// image are kept as fixed (HUD; LSFG's own 50)
+    SwitchableSetting<s32, true> frame_gen_screens{0, 0, 2, Keys::frame_gen_screens};
+    SwitchableSetting<s32, true> frame_gen_flow{25, 25, 100, Keys::frame_gen_flow};
+    SwitchableSetting<s32, true> frame_gen_scale{100, 50, 100, Keys::frame_gen_scale};
+    SwitchableSetting<s32, true> frame_gen_ui{50, 0, 100, Keys::frame_gen_ui};
     /// How many times as often as the 3DS's the emulated display refreshes: 1 (60 Hz) or 2
     /// (120 Hz, for frame-rate patches that run a game at twice its rate)
     /// The app's built-in frame-rate mod chosen for a game (its folder name, empty: none), set per

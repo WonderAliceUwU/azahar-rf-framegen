@@ -220,6 +220,9 @@ object NativeLibrary {
      */
     external fun getPerfStats(): DoubleArray
 
+    /** Images shown a second on the top screen with frame generation, 0 when it generates none */
+    external fun getFrameGenShownFps(): Double
+
     /**
      * Turns the tracking of hitches on or off. It is only needed while their overlay is shown.
      */

@@ -9,6 +9,9 @@
 #include "common/thread.h"
 #include "common/trace_markers.h"
 #include "core/frontend/emu_window.h"
+#ifdef ANDROID
+#include "video_core/renderer_vulkan/vk_frame_gen.h"
+#endif
 #include "video_core/renderer_vulkan/vk_front_buffer.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
@@ -24,6 +27,9 @@ MICROPROFILE_DEFINE(Vulkan_WaitPresent, "Vulkan", "Wait For Present", MP_RGB(128
 namespace Vulkan {
 
 namespace {
+
+/// Marks the present ids of generated images, which the pacer does not follow
+constexpr u32 GENERATED_PRESENT_ID = 0x80000000u;
 
 bool CanBlitToSwapchain(const vk::PhysicalDevice& physical_device, vk::Format format) {
     const vk::FormatProperties props{physical_device.getFormatProperties(format)};
@@ -124,9 +130,19 @@ PresentWindow::PresentWindow(Frontend::EmuWindow& emu_window_, const Instance& i
       is_main_window{!emu_window.isSecondary()},
       last_render_surface{emu_window.GetWindowInfo().render_surface}, copy_meter{instance} {
 #ifdef ANDROID
-    const bool use_front_buffer = FrontBuffer::IsDisplayEligibleNow(
-        is_main_window, low_refresh_rate, vsync_enabled, Settings::GetFrameLimit());
-    draws_into_swapchain = use_present_thread && !use_front_buffer;
+    // Frame generation reads the composited image before it is copied into the swapchain:
+    // neither drawing straight into the swapchain nor the front buffer
+    const bool use_frame_gen = FrameGen::Wanted(is_main_window);
+    const bool use_front_buffer =
+        !use_frame_gen && FrontBuffer::IsDisplayEligibleNow(is_main_window, low_refresh_rate,
+                                                            vsync_enabled, Settings::GetFrameLimit());
+    draws_into_swapchain = use_present_thread && !use_front_buffer && !use_frame_gen;
+    if (use_frame_gen) {
+        LOG_INFO(Render_Vulkan, "Frame generation asked for: {} window in copy mode",
+                 is_main_window ? "main" : "secondary");
+        frame_gen = std::make_unique<FrameGen>(instance, is_main_window);
+        frame_gen_meter = std::make_unique<GpuSpanMeter>(instance);
+    }
 #else
     const bool use_front_buffer = false;
 #endif
@@ -170,6 +186,22 @@ PresentWindow::PresentWindow(Frontend::EmuWindow& emu_window_, const Instance& i
         frame.present_done = device.createFence({.flags = vk::FenceCreateFlagBits::eSignaled});
         free_queue.push(&frame);
     }
+
+#ifdef ANDROID
+    if (frame_gen) {
+        frame_gen_pool = device.createCommandPool(pool_info);
+        const std::vector fg_buffers = device.allocateCommandBuffers({
+            .commandPool = frame_gen_pool,
+            .level = vk::CommandBufferLevel::ePrimary,
+            .commandBufferCount = static_cast<u32>(frame_gen_slots.size()),
+        });
+        for (size_t i = 0; i < frame_gen_slots.size(); i++) {
+            frame_gen_slots[i].cmdbuf = fg_buffers[i];
+            frame_gen_slots[i].done =
+                device.createFence({.flags = vk::FenceCreateFlagBits::eSignaled});
+        }
+    }
+#endif
 
     if (instance.HasDebuggingToolAttached()) {
         for (u32 i = 0; i < num_images; ++i) {
@@ -220,6 +252,19 @@ PresentWindow::~PresentWindow() {
         return;
     }
     front_buffer.reset();
+#ifdef ANDROID
+    if (frame_gen) {
+        {
+            std::scoped_lock lock{scheduler.submit_mutex, scheduler.present_mutex};
+            device.waitIdle();
+        }
+        frame_gen.reset();
+        for (const FrameGenSlot& slot : frame_gen_slots) {
+            device.destroyFence(slot.done);
+        }
+        device.destroyCommandPool(frame_gen_pool);
+    }
+#endif
     device.destroyCommandPool(command_pool);
     for (auto& frame : swap_chain) {
         device.destroyImageView(frame.image_view);
@@ -548,8 +593,22 @@ void PresentWindow::UpdateDisplay() {
     }
     const bool timed = instance.IsDisplayTimingSupported();
     // A time for each image only works out when every image is shown, in order
+#ifdef ANDROID
+    // With frame generation the display drops a real image whose time has passed when the next
+    // generated one is ready (measured: 75-89 of 120 images a second shown): plain FIFO instead,
+    // every image in order, one a refresh
+    const bool paced = timed && swapchain.IsFifo() && !frame_gen;
+#else
     const bool paced = timed && swapchain.IsFifo();
-    pacer.SetDisplay(swapchain.GetRefreshPeriod(), paced);
+#endif
+#ifdef ANDROID
+    // With frame generation each image the emulation hands over takes two refreshes (the
+    // generated one and its own): to the pacer the display refreshes half as often
+    const auto period = swapchain.GetRefreshPeriod() * (frame_gen ? 2 : 1);
+#else
+    const auto period = swapchain.GetRefreshPeriod();
+#endif
+    pacer.SetDisplay(period, paced);
     if (front_buffer) {
         front_buffer->ResetPolicy();
     }
@@ -925,6 +984,205 @@ void PresentWindow::NotifySurfaceChanged() {
 #endif
 }
 
+#ifdef ANDROID
+bool PresentWindow::PresentGenerated(Frame* frame,
+                                     const std::function<void(bool)>& recreate_swapchain) {
+    if (frame_gen->Paused()) {
+        return false;
+    }
+    // Two images a VBlank need a display at twice the emulated rate: at 60 Hz they would halve
+    // the emulation's speed
+    if (swapchain.GetRefreshPeriod() > std::chrono::milliseconds{12}) {
+        if (!frame_gen_slow_display_logged) {
+            frame_gen_slow_display_logged = true;
+            LOG_WARNING(Render_Vulkan, "Frame generation: the display refreshes every {} us, not "
+                                       "fast enough for two images a frame; left out",
+                        std::chrono::duration_cast<std::chrono::microseconds>(
+                            swapchain.GetRefreshPeriod())
+                            .count());
+        }
+        return false;
+    }
+    const vk::Device device = instance.GetDevice();
+    {
+        // Making the chain waits for the queue
+        std::scoped_lock lock{scheduler.submit_mutex};
+        if (!frame_gen->Prepare(frame->width, frame->height)) {
+            return false;
+        }
+    }
+    FrameGenSlot& slot = frame_gen_slots[frame_gen_next++ % frame_gen_slots.size()];
+    (void)device.waitForFences(slot.done, VK_TRUE, std::numeric_limits<u64>::max());
+    device.resetFences(slot.done);
+
+    const vk::CommandBuffer cmdbuf = slot.cmdbuf;
+    cmdbuf.begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+    const vk::ImageSubresourceRange color_range{
+        .aspectMask = vk::ImageAspectFlagBits::eColor,
+        .baseMipLevel = 0,
+        .levelCount = 1,
+        .baseArrayLayer = 0,
+        .layerCount = VK_REMAINING_ARRAY_LAYERS,
+    };
+    const vk::ImageMemoryBarrier drawn{
+        .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
+        .dstAccessMask = vk::AccessFlagBits::eTransferRead,
+        .oldLayout = vk::ImageLayout::eTransferSrcOptimal,
+        .newLayout = vk::ImageLayout::eTransferSrcOptimal,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = frame->image,
+        .subresourceRange = color_range,
+    };
+    cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                           vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, drawn);
+    frame_gen_meter->Begin(cmdbuf);
+    const bool generated = frame_gen->Record(cmdbuf, frame->image, frame->width, frame->height);
+    frame_gen_meter->End(cmdbuf, 0);
+    if (generated) {
+        while (!swapchain.AcquireNextImage()) {
+            recreate_swapchain(true);
+        }
+        const vk::Image swapchain_image = swapchain.Image();
+        const vk::Extent2D extent = swapchain.GetExtent();
+        const vk::ImageMemoryBarrier to_dst{
+            .srcAccessMask = vk::AccessFlagBits::eNone,
+            .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
+            .oldLayout = vk::ImageLayout::eUndefined,
+            .newLayout = vk::ImageLayout::eTransferDstOptimal,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = swapchain_image,
+            .subresourceRange = color_range,
+        };
+        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput |
+                                   vk::PipelineStageFlagBits::eTransfer,
+                               vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, to_dst);
+        cmdbuf.blitImage(frame_gen->Output(), vk::ImageLayout::eGeneral, swapchain_image,
+                         vk::ImageLayout::eTransferDstOptimal,
+                         MakeImageBlit(frame_gen->OutputWidth(), frame_gen->OutputHeight(),
+                                       extent.width, extent.height),
+                         Settings::values.filter_mode.GetValue() || frame_gen->Scaled()
+                             ? vk::Filter::eLinear
+                             : vk::Filter::eNearest);
+        const vk::ImageMemoryBarrier to_present{
+            .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+            .dstAccessMask = vk::AccessFlagBits::eMemoryRead,
+            .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+            .newLayout = vk::ImageLayout::ePresentSrcKHR,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = swapchain_image,
+            .subresourceRange = color_range,
+        };
+        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                               vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, to_present);
+    }
+    cmdbuf.end();
+
+    static constexpr std::array<vk::PipelineStageFlags, 2> wait_stages = {
+        vk::PipelineStageFlagBits::eAllCommands,
+        vk::PipelineStageFlagBits::eColorAttachmentOutput,
+    };
+    const vk::Semaphore present_ready =
+        generated ? swapchain.GetPresentReadySemaphore() : vk::Semaphore{};
+    const std::array wait_semaphores = {
+        frame->render_ready,
+        generated ? swapchain.GetImageAcquiredSemaphore() : vk::Semaphore{},
+    };
+    const vk::SubmitInfo submit_info = {
+        .waitSemaphoreCount = generated ? 2u : 1u,
+        .pWaitSemaphores = wait_semaphores.data(),
+        .pWaitDstStageMask = wait_stages.data(),
+        .commandBufferCount = 1u,
+        .pCommandBuffers = &cmdbuf,
+        .signalSemaphoreCount = generated ? 1u : 0u,
+        .pSignalSemaphores = &present_ready,
+    };
+    // Shown a refresh before the image it leads up to, where that one has a time
+    const u32 present_id =
+        generated && frame->present_id != 0 ? (frame->present_id | GENERATED_PRESENT_ID) : 0u;
+    const u64 refresh = static_cast<u64>(swapchain.GetRefreshPeriod().count());
+    const u64 desired_time =
+        present_id != 0 && frame->desired_time > refresh ? frame->desired_time - refresh : 0;
+    const bool own_queue = instance.HasSeparatePresentQueue();
+    {
+        std::unique_lock submit_lock{scheduler.submit_mutex, std::defer_lock};
+        std::unique_lock surface_lock{recreate_surface_mutex, std::defer_lock};
+        std::lock(submit_lock, surface_lock);
+        try {
+            graphics_queue.submit(submit_info, slot.done);
+        } catch (vk::DeviceLostError& err) {
+            LOG_CRITICAL(Render_Vulkan, "Device lost during frame generation submit: {}",
+                         err.what());
+            UNREACHABLE();
+        }
+        if (generated) {
+            if (own_queue) {
+                submit_lock.unlock();
+                std::scoped_lock present_lock{scheduler.present_mutex};
+                swapchain.Present(present_id, desired_time);
+            } else {
+                swapchain.Present(present_id, desired_time);
+            }
+        }
+    }
+    return true;
+}
+#endif
+
+#ifdef ANDROID
+void PresentWindow::NoteShownForStats(const vk::PastPresentationTimingGOOGLE& timing,
+                                      bool generated) {
+    FrameGenStats& st = frame_gen_stats;
+    const u64 t = timing.actualPresentTime;
+    if (st.since == 0) {
+        st.since = st.last = t;
+        return;
+    }
+    const u64 refresh = std::max<u64>(1, swapchain.GetRefreshPeriod().count());
+    if (t > st.last) {
+        const u64 n = (t - st.last + refresh / 2) / refresh;
+        st.refreshes[std::min<u64>(n, st.refreshes.size() - 1)]++;
+    }
+    st.last = t;
+    (generated ? st.generated : st.real)++;
+    // The overlay's rate, over about a second (top screen)
+    if (is_main_window) {
+        if (st.second_since == 0) {
+            st.second_since = t;
+        }
+        (generated ? st.second_generated : st.second_real)++;
+        if (t - st.second_since >= 1'000'000'000ull) {
+            const double secs = static_cast<double>(t - st.second_since) / 1e9;
+            FrameGenConfig::SetShownRate(
+                st.second_generated ? (st.second_generated + st.second_real) / secs : 0.0);
+            st.second_since = t;
+            st.second_generated = st.second_real = 0;
+        }
+    }
+    if (t - st.since >= 5'000'000'000ull) {
+        const double secs = static_cast<double>(t - st.since) / 1e9;
+        const GpuSpanMeter::Sum gpu = frame_gen_meter->Take()[0];
+        const double gpu_ms =
+            gpu.spans ? static_cast<double>(gpu.time.count()) / 1e6 / gpu.spans : 0.0;
+        LOG_INFO(Render_Vulkan,
+                 "Frame generation ({} screen), shown in {:.1f} s: {} generated + {} real = "
+                 "{:.1f} images/s; "
+                 "after 0/1/2/3/4+ refreshes: {}/{}/{}/{}/{}; GPU {:.2f} ms an image ({} measured, "
+                 "{:.0f}% of the time)",
+                 is_main_window ? "top" : "bottom", secs, st.generated, st.real,
+                 (st.generated + st.real) / secs, st.refreshes[0],
+                 st.refreshes[1], st.refreshes[2], st.refreshes[3], st.refreshes[4], gpu_ms,
+                 gpu.spans, static_cast<double>(gpu.time.count()) / 1e7 / secs);
+        st.since = st.last = t;
+        st.generated = st.real = 0;
+        st.refreshes = {};
+    }
+}
+
+#endif
+
 void PresentWindow::CopyToSwapchain(Frame* frame) {
     CITRA_TRACE_SCOPE("Vulkan::CopyToSwapchain");
     const auto recreate_swapchain = [&]([[maybe_unused]] bool new_surface = true) {
@@ -985,6 +1243,14 @@ void PresentWindow::CopyToSwapchain(Frame* frame) {
         vsync_enabled = use_vsync;
         recreate_swapchain();
     }
+#endif
+
+    // Frame generation: the image between the last one and this one goes first, a refresh before
+#ifdef ANDROID
+    const bool generation_took_render_ready =
+        frame_gen && frame_gen->Usable() && PresentGenerated(frame, recreate_swapchain);
+#else
+    constexpr bool generation_took_render_ready = false;
 #endif
 
     // (Waits for the display to have an image free, see BindLate)
@@ -1092,7 +1358,9 @@ void PresentWindow::CopyToSwapchain(Frame* frame) {
     const std::array wait_semaphores = {image_acquired, frame->render_ready};
 
     vk::SubmitInfo submit_info = {
-        .waitSemaphoreCount = static_cast<u32>(wait_semaphores.size()),
+        // (The image was drawn before the generation's submission, which waited for it)
+        .waitSemaphoreCount =
+            generation_took_render_ready ? 1u : static_cast<u32>(wait_semaphores.size()),
         .pWaitSemaphores = wait_semaphores.data(),
         .pWaitDstStageMask = wait_stage_masks.data(),
         .commandBufferCount = 1u,
@@ -1136,6 +1404,14 @@ void PresentWindow::CopyToSwapchain(Frame* frame) {
         // Asking the display can take a while: not something to hold up submissions for
         std::scoped_lock surface_lock{recreate_surface_mutex};
         for (const vk::PastPresentationTimingGOOGLE& timing : swapchain.TakePresentTimings()) {
+#ifdef ANDROID
+            if (frame_gen) {
+                NoteShownForStats(timing, (timing.presentID & GENERATED_PRESENT_ID) != 0);
+            }
+#endif
+            if (timing.presentID & GENERATED_PRESENT_ID) {
+                continue; // A generated image: not one the pacer scheduled
+            }
             pacer.NoteDisplayed(timing.presentID, timing.actualPresentTime,
                                 static_cast<s64>(timing.presentMargin));
             Common::Hitches::NotePresentShown(timing.presentID, timing.actualPresentTime,

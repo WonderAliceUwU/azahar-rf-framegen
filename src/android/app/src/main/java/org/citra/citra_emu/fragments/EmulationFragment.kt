@@ -1767,6 +1767,11 @@ class EmulationFragment :
                         } else {
                             sb.append(String.format("FPS:\u00A0%d", (perfStats[fps] + 0.5).toInt()))
                         }
+                        // With frame generation: the images shown, real and generated
+                        val shown = NativeLibrary.getFrameGenShownFps()
+                        if (shown > 0) {
+                            sb.append(String.format("\u00A0(FG:\u00A0%d)", (shown + 0.5).toInt()))
+                        }
                     }
 
                     if (activeSettings.get(BooleanSetting.PERF_OVERLAY_SHOW_FRAMETIME)) {

@@ -396,6 +396,17 @@
         <item>2</item>
     </integer-array>
 
+    <string-array name="frameGenScreensNames">
+        <item>@string/off</item>
+        <item>@string/frame_gen_top</item>
+        <item>@string/frame_gen_both</item>
+    </string-array>
+    <integer-array name="frameGenScreensValues">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
+
     <string-array name="staticThemeNames">
         <item>Blue (Default)</item>
         <item>Cyan</item>

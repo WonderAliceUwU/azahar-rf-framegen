@@ -57,6 +57,10 @@ object SettingKeys {
     external fun turbo_limit(): String
     external fun texture_filter(): String
     external fun texture_sampling(): String
+    external fun frame_gen_screens(): String
+    external fun frame_gen_flow(): String
+    external fun frame_gen_scale(): String
+    external fun frame_gen_ui(): String
     external fun fps_mod(): String
     external fun external_mods(): String
     external fun delay_game_render_thread_us(): String

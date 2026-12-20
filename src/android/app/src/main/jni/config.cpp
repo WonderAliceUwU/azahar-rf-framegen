@@ -221,6 +221,10 @@ void Config::ReadValues() {
     ReadSetting("Renderer", Settings::values.use_skip_duplicate_frames);
     ReadSetting("Renderer", Settings::values.texture_filter);
     ReadSetting("Renderer", Settings::values.texture_sampling);
+    ReadSetting("Renderer", Settings::values.frame_gen_screens);
+    ReadSetting("Renderer", Settings::values.frame_gen_flow);
+    ReadSetting("Renderer", Settings::values.frame_gen_scale);
+    ReadSetting("Renderer", Settings::values.frame_gen_ui);
     // (Per game only: the Mods screen writes them to the game's own file)
     ReadSetting("Mods", Settings::values.fps_mod);
     ReadSetting("Mods", Settings::values.external_mods);

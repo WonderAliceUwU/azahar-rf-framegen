@@ -337,6 +337,17 @@
     <string name="simulate_3ds_gpu_timings">Simulate 3DS GPU Timings</string>
     <string name="simulate_3ds_gpu_timings_description">Delays GPU completion events based on measurements taken from real hardware, so that games have more realistic GPU time measurements. Helps stabilize dynamic FPS games. Disabling this feature may improve performance in some rare cases at the cost of stability.</string>
     <string name="advanced">Advanced</string>
+    <string name="frame_gen">Frame generation (LSFG)</string>
+    <string name="frame_gen_screens">Frame generation</string>
+    <string name="frame_gen_screens_description">One image generated between each two: a 60 FPS game shown at 120 on a 120 Hz screen. Needs your own Lossless.dll in Azahar/lsfg/ (or Download/LSFG/). Switching it on takes effect the next time the game starts.</string>
+    <string name="frame_gen_top">Top screen</string>
+    <string name="frame_gen_both">Both screens</string>
+    <string name="frame_gen_flow">Motion estimation resolution</string>
+    <string name="frame_gen_flow_description">The resolution motion is estimated at. Higher follows small, fast motion better and costs more GPU: on the Retroid Pocket Duo 25% costs about 5 ms a generated image, 50% about 11 ms.</string>
+    <string name="frame_gen_scale">Generation resolution</string>
+    <string name="frame_gen_scale_description">The resolution frame generation works at, as a share of the screen. Lower costs less GPU and battery; the generated images are softer than the real ones.</string>
+    <string name="frame_gen_ui">Fixed elements (HUD) threshold</string>
+    <string name="frame_gen_ui_description">How readily parts of the image are taken as fixed, like a HUD, and kept as they are instead of moved. LSFG\'s own value is 50%. Experimental.</string>
     <string name="mods">Mods</string>
     <string name="mod_badge_60" translatable="false">60</string>
     <string name="mod_badge_120" translatable="false">120</string>

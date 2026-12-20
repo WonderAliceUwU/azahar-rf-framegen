@@ -126,6 +126,10 @@ void LogSettings() {
     log_setting("Renderer_TextureFilter", GetTextureFilterName(values.texture_filter.GetValue()));
     log_setting("Renderer_TextureSampling",
                 GetTextureSamplingName(values.texture_sampling.GetValue()));
+    log_setting("Renderer_FrameGenScreens", values.frame_gen_screens.GetValue());
+    log_setting("Renderer_FrameGenFlow", values.frame_gen_flow.GetValue());
+    log_setting("Renderer_FrameGenScale", values.frame_gen_scale.GetValue());
+    log_setting("Renderer_FrameGenUi", values.frame_gen_ui.GetValue());
     log_setting("Mods_FpsMod", values.fps_mod.GetValue());
     log_setting("Mods_ExternalMods", values.external_mods.GetValue());
     log_setting("Renderer_DelayGameRenderThreadUs", values.delay_game_render_thread_us.GetValue());
@@ -253,6 +257,10 @@ void RestoreGlobalState(bool is_powered_on) {
     values.frame_limit.SetGlobal(true);
     values.texture_filter.SetGlobal(true);
     values.texture_sampling.SetGlobal(true);
+    values.frame_gen_screens.SetGlobal(true);
+    values.frame_gen_flow.SetGlobal(true);
+    values.frame_gen_scale.SetGlobal(true);
+    values.frame_gen_ui.SetGlobal(true);
     values.delay_game_render_thread_us.SetGlobal(true);
     values.simulate_3ds_gpu_timings.SetGlobal(true);
     values.layout_option.SetGlobal(true);

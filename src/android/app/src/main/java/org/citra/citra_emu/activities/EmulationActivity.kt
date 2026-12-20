@@ -277,7 +277,7 @@ class EmulationActivity : AppCompatActivity() {
             gameId,
             CitraSettings.activeSettings.get(StringSetting.FPS_MOD)
         )
-        RefreshRateUtil.enforceRefreshRate(this, hz = 60f * (mods.maxOfOrNull { it.refresh } ?: 1))
+        RefreshRateUtil.enforceRefreshRate(this, hz = 60f * maxOf(mods.maxOfOrNull { it.refresh } ?: 1, frameGenMultiplier()))
     }
 
     // On some devices, the system bars will not disappear on first boot or after some
@@ -395,7 +395,10 @@ class EmulationActivity : AppCompatActivity() {
         // The display at the rate the core chose once the game booted: it also counts the user's
         // own mods in load/mods (a "refresh" file), which the choice in onCreate cannot see, and
         // drops a built-in mod left out at boot
-        RefreshRateUtil.enforceRefreshRate(this, hz = 60f * NativeLibrary.getRefreshMultiplier())
+        RefreshRateUtil.enforceRefreshRate(
+            this,
+            hz = 60f * maxOf(NativeLibrary.getRefreshMultiplier(), frameGenMultiplier())
+        )
         if (isRotationBlocked) {
             isRotationBlocked = false
             applyOrientationSettings()
@@ -406,6 +409,13 @@ class EmulationActivity : AppCompatActivity() {
             Toast.LENGTH_LONG
         ).show()
     }
+
+    /**
+     * Frame generation (Graphics > Frame generation, global or per game) shows two images per
+     * emulated VBlank: the display at 120 Hz for a 60 Hz game
+     */
+    private fun frameGenMultiplier(): Int =
+        if (CitraSettings.activeSettings.get(IntSetting.FRAME_GEN_SCREENS) > 0) 2 else 1
 
     fun displayMultiplayerDialog() {
         val dialog = NetPlayDialog(this)

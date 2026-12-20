@@ -256,6 +256,17 @@ Se esperan fallos gráficos temporales cuando ésta esté activado.</string>
     <string name="simulate_3ds_gpu_timings">Simular Tiempos de GPU de 3DS</string>
     <string name="simulate_3ds_gpu_timings_description">Retrasa los eventos de finalización de la GPU según las mediciones tomadas del hardware real, para que los juegos tengan mediciones de tiempo de GPU más realistas. Ayuda a estabilizar los juegos de FPS dinámicos. Deshabilitar esta función puede mejorar el rendimiento en algunos casos excepcionales, pero a costa de la estabilidad.</string>
     <string name="advanced">Avanzado</string>
+    <string name="frame_gen">Generación de fotogramas (LSFG)</string>
+    <string name="frame_gen_screens">Generación de fotogramas</string>
+    <string name="frame_gen_screens_description">Genera una imagen entre cada dos: un juego a 60 FPS se ve a 120 en una pantalla de 120 Hz. Necesita tu propio Lossless.dll en Azahar/lsfg/ (o Download/LSFG/). Activarlo se aplica la próxima vez que se inicie el juego.</string>
+    <string name="frame_gen_top">Pantalla superior</string>
+    <string name="frame_gen_both">Ambas pantallas</string>
+    <string name="frame_gen_flow">Resolución de la estimación de movimiento</string>
+    <string name="frame_gen_flow_description">La resolución a la que se calcula el movimiento. Más alta sigue mejor el movimiento pequeño y rápido y gasta más GPU: en la Retroid Pocket Duo, 25% cuesta unos 5 ms por imagen generada y 50% unos 11 ms.</string>
+    <string name="frame_gen_scale">Resolución de generación</string>
+    <string name="frame_gen_scale_description">La resolución a la que trabaja la generación, en proporción a la pantalla. Más baja gasta menos GPU y batería; las imágenes generadas salen más blandas que las reales.</string>
+    <string name="frame_gen_ui">Umbral de elementos fijos (HUD)</string>
+    <string name="frame_gen_ui_description">Con qué facilidad se toman partes de la imagen como fijas, como un HUD, y se dejan como están en vez de moverlas. El valor de LSFG es 50%. Experimental.</string>
     <string name="texture_sampling_name">Muestreo de Texturas</string>
     <string name="texture_sampling_description">Sobreescribe el filtro de muestreo usado en juegos. Puede ser útil en ciertos casos con juegos con bajo rendimiento al subir la resolución. Si no estás seguro, pónlo en Controlado por Juego</string>
     <string name="use_skip_duplicate_frames">Omitir Fotogramas Duplicados</string>

@@ -186,6 +186,19 @@ static const char* android_config_default_file_content = (BOOST_HANA_STRING(R"(
 # 0 (default): Game Controlled, 1: Nearest Neighbor, 2: Linear
 )") DECLARE_KEY(texture_sampling) BOOST_HANA_STRING(R"(
 
+# Frame generation (LSFG), from your own Lossless.dll in Azahar/lsfg/: one image generated
+# between each two, on a 120 Hz screen. 0 (default): Off, 1: Top screen, 2: Both screens
+)") DECLARE_KEY(frame_gen_screens) BOOST_HANA_STRING(R"(
+
+# Frame generation: the motion estimation's resolution, % (25 to 100, default 25)
+)") DECLARE_KEY(frame_gen_flow) BOOST_HANA_STRING(R"(
+
+# Frame generation: the resolution it works at, % of the screen (50 to 100, default 100)
+)") DECLARE_KEY(frame_gen_scale) BOOST_HANA_STRING(R"(
+
+# Frame generation: how readily parts of the image are kept as fixed (HUD), % (0 to 100, default 50)
+)") DECLARE_KEY(frame_gen_ui) BOOST_HANA_STRING(R"(
+
 # Shows every image the emulation produces, in order and at an even pace. When off, a newer
 # image can take the place of one that is waiting to be shown, which makes motion uneven.
 # 0: Off, 1 (default): On

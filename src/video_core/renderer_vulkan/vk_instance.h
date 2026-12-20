@@ -169,6 +169,11 @@ public:
         return null_descriptor;
     }
 
+    /// Whether the device has what frame generation's shaders need (frame_gen/), enabled
+    bool IsFrameGenCapable() const {
+        return frame_gen_capable;
+    }
+
     /// Returns true when VK_EXT_fragment_shader_interlock is supported
     bool IsFragmentShaderInterlockSupported() const {
         return fragment_shader_interlock;
@@ -439,6 +444,8 @@ protected:
     bool custom_border_color{};
     bool index_type_uint8{};
     bool null_descriptor{};
+    bool shader_float16{};
+    bool frame_gen_capable{};
     bool fragment_shader_interlock{};
     bool image_format_list{};
     bool separate_stencil_usage{};

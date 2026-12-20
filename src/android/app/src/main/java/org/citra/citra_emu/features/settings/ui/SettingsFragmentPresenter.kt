@@ -1512,6 +1512,59 @@ class SettingsFragmentPresenter(
                     IntSetting.TEXTURE_SAMPLING.defaultValue
                 )
             )
+
+            add(HeaderSetting(R.string.frame_gen))
+            add(
+                SingleChoiceSetting(
+                    editingSettings,
+                    IntSetting.FRAME_GEN_SCREENS,
+                    R.string.frame_gen_screens,
+                    R.string.frame_gen_screens_description,
+                    R.array.frameGenScreensNames,
+                    R.array.frameGenScreensValues,
+                    IntSetting.FRAME_GEN_SCREENS.key,
+                    IntSetting.FRAME_GEN_SCREENS.defaultValue
+                )
+            )
+            add(
+                SliderSetting(
+                    editingSettings,
+                    IntSetting.FRAME_GEN_FLOW,
+                    R.string.frame_gen_flow,
+                    R.string.frame_gen_flow_description,
+                    25,
+                    100,
+                    "%",
+                    IntSetting.FRAME_GEN_FLOW.key,
+                    IntSetting.FRAME_GEN_FLOW.defaultValue.toFloat()
+                )
+            )
+            add(
+                SliderSetting(
+                    editingSettings,
+                    IntSetting.FRAME_GEN_SCALE,
+                    R.string.frame_gen_scale,
+                    R.string.frame_gen_scale_description,
+                    50,
+                    100,
+                    "%",
+                    IntSetting.FRAME_GEN_SCALE.key,
+                    IntSetting.FRAME_GEN_SCALE.defaultValue.toFloat()
+                )
+            )
+            add(
+                SliderSetting(
+                    editingSettings,
+                    IntSetting.FRAME_GEN_UI,
+                    R.string.frame_gen_ui,
+                    R.string.frame_gen_ui_description,
+                    0,
+                    100,
+                    "%",
+                    IntSetting.FRAME_GEN_UI.key,
+                    IntSetting.FRAME_GEN_UI.defaultValue.toFloat()
+                )
+            )
             add(
                 SwitchSetting(
                     editingSettings,
