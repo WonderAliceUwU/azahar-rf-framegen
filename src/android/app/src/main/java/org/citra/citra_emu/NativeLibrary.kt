@@ -269,6 +269,12 @@ object NativeLibrary {
     external fun setDisplayRefreshInfo(activeHz: Float, maxSupportedHz: Float)
 
     /**
+     * Reports how long before a refresh the primary display has to have an image for it, in
+     * nanoseconds, which frame generation keeps the emulation's speed by.
+     */
+    external fun setDisplayPresentationDeadline(nanoseconds: Long)
+
+    /**
      * Reports the secondary display's active refresh rate and maximum supported refresh rate
      * (in Hz), or (0, 0) when detached / on the hidden virtual display.
      */

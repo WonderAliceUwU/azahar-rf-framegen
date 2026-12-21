@@ -36,4 +36,9 @@ bool PausedByFile();
 double ShownRate();
 void SetShownRate(double rate);
 
+/// How long before a refresh the top screen has to have an image for it (ns), as Android says: 0
+/// where not known
+s64 PresentationDeadline();
+void SetPresentationDeadline(s64 nanoseconds);
+
 } // namespace Vulkan::FrameGenConfig

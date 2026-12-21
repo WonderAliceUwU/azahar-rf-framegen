@@ -228,11 +228,17 @@ What it adds:
   (those + null descriptors).
 - `vk_present_window.cpp`: when frame gen is asked for, the main window uses the copy path (no
   draw-into-swapchain, no front buffer). `PresentGenerated()` runs in `CopyToSwapchain` before the real
-  image: one submission that waits for the image's `render_ready`, feeds the chain, and (from the second
-  image on) blits the generated image into its own swapchain image and presents it; its present id carries
-  bit 31, so the pacer ignores its timings. The real image then goes out as before, without waiting for
+  image: one submission waits for the image's `render_ready` and feeds the chain, before a swapchain image is
+  asked for; from the second image on, another blits the generated image into its own swapchain image and
+  presents it. Its present id carries bit 31, so the pacer ignores its timings. The real image then goes out as before, without waiting for
   `render_ready` again (queue order covers it). No display times: see the results below. Each window has its
   own chain, so the bottom screen can generate too; a display slower than ~83 Hz is left out.
+- `heuristics/frame_gen_pacing_policy.h` (`FrameGenPacingPolicy`): keeps the emulation in step with the
+  display while frame gen is on, in place of the pacer. The speed is matched to two refreshes per VBlank
+  (about 0.5 % on a 120.28 Hz display) and corrected by up to 0.3 % so that generated images are ready about
+  2 ms before the display needs them. Where they all wait a refresh or more, generated images are left out to
+  take the queue off at once, frames still waiting to be presented included. Where the GPU is what is behind,
+  none are. The display's presentation deadline comes from Android (`RefreshRateUtil.kt`).
 - FPS overlay: `FPS: 60 (FG: 120)`, the second number being the images the top display reports as shown.
 - `EmulationActivity.kt`: with frame gen on, the display mode is at least 2 × 60 Hz.
 
@@ -246,8 +252,7 @@ The player's own `Lossless.dll` is read from `/sdcard/Azahar/lsfg/`, then `/sdca
 `/sdcard/Download/`. Log: `Render_Vulkan` lines starting "Frame generation"; chain errors under logcat tag
 `AzaharLSFG`.
 
-Not tested yet: both screens, generation resolution below 100 %, the HUD threshold, and the overlay number
-(not confirmed by the player).
+Not tested yet: both screens, generation resolution below 100 %, and the HUD threshold.
 
 ### Results on the Retroid (2026-12-20, SM3DL EUR, real-60 release build, 4.5x internal resolution)
 
@@ -264,7 +269,7 @@ Emulation stays at 60 VBlanks/s in all cases. Lessons:
 - **Do not give the two images display times.** With `desiredPresentTime` the compositor drops a real image
   whose time has passed once the next generated one is ready; the generated image's GPU work delays the real
   one (same queue), and the pacer does not know about it. Plain FIFO shows every image, one a refresh. The
-  cost: RF's pacer is off for the main window while frame gen is on (no speed trimming to the panel).
+  cost: RF's pacer is off for the main window while frame gen is on (`FrameGenPacingPolicy` trims the speed).
 - **The mod must be real-60** (60 VBlanks/s, no `refresh` file). With the real-120 mod (`refresh` = 2)
   each real image still takes two refreshes, so emulation falls to 60 VBlanks/s and the game runs at half
   speed.
@@ -302,6 +307,21 @@ Emulation stays at 60 VBlanks/s in all cases. Lessons:
   30, but with generation paused right after, 300 of 300 real images were shown, with uneven gaps. A
   schedule of display times with a margin (~2 refreshes) was written as a fix and dropped unmeasured: the
   player does not want added latency.
+- **Pacing policy** (2026-12-21, Monster Hunter 3 Ultimate, flow 25 %, normal mode, the same recorded button
+  presses replayed from the game's start, one run each; latency is from hand-over to display):
+
+  | | One left out at a time | Whole queue at once (current) |
+  |---|---|---|
+  | Talking to the chief after a load (GPU nearly full), images/s | 112-117 | 114-119 |
+  | Same, average latency | 117-130 ms | 52-102 ms |
+  | First 10 s of the hunting area after its load, average latency | 133, then 96 ms | 65, then 47 ms |
+  | Hunting area afterwards, average latency | 36-49 ms | 38-47 ms |
+  | Hunting area afterwards, images/s | 118-120 | 118-120 |
+
+  Tried and dropped: a high-priority queue for the generation, waiting for the GPU before presenting, leaving
+  images out whenever they come late, and holding a refresh where taking it off does not last. All showed fewer
+  images while talking to the chief (under 100 a second in the worst stretches). Scenes the game locks to
+  30 fps are shown at 60 with uneven gaps. Only tested with this game.
 - Changing flow, resolution or threshold rebuilds the chain (~0.6-1 s stall).
 - Live A/B: `touch /sdcard/Azahar/lsfg/off` pauses generation within a second, `rm` resumes it.
 

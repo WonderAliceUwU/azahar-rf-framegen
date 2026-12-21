@@ -19,6 +19,7 @@ DEFAULT_PATHS = [
     "src/video_core/work_rules/twin_pass_rule.h",
     "src/video_core/heuristics/blur_target_policy.h",
     "src/video_core/heuristics/downscaled_target_policy.h",
+    "src/video_core/heuristics/frame_gen_pacing_policy.h",
     "src/video_core/heuristics/front_buffer_pacing_policy.h",
     "src/video_core/heuristics/late_readback_policy.h",
     "src/video_core/heuristics/low_latency_pacing_policy.h",

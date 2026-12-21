@@ -8,6 +8,7 @@
 #include <vector>
 #include <catch2/catch_test_macros.hpp>
 #include "core/heuristics/auto_frame_delay_policy.h"
+#include "video_core/heuristics/frame_gen_pacing_policy.h"
 #include "video_core/heuristics/front_buffer_pacing_policy.h"
 #include "video_core/heuristics/low_latency_pacing_policy.h"
 #include "video_core/heuristics/run_ahead_gpu_skip_policy.h"
@@ -830,4 +831,156 @@ TEST_CASE("RunAheadGpuSkipPolicy: distrust exponential backoff, calm reset, evic
     CHECK(policy.GetStats().skipped_draws == 0);
 }
 
+/// Two images a VBlank on a display that shows one per refresh, in order: the generated one, ready
+/// `work_ns` after the hand-over, at the first refresh it is ready for, the real one at the next
+struct FrameGenDisplay {
+    VideoCore::FrameGenPacingPolicy policy;
+    s64 period;
+    s64 now = 1'000'000'000;
+    s64 last_shown = 0;
+    int repeats = 0;
+    s64 latency = 0;
+    int left_out = 0;
+
+    void Run(int vblanks, s64 work_ns, bool follow) {
+        constexpr double VBLANK_NS = 1e9 / 59.8261;
+        for (int i = 0; i < vblanks; ++i) {
+            const double speed = follow ? policy.SpeedScale(VBLANK_NS) : 1.0;
+            now += std::llround(VBLANK_NS / speed);
+            // (hand-overs up to 1 ms late)
+            const s64 handed_over = now + (i * 7919 % 1000) * 1000;
+            const s64 ready = handed_over + work_ns;
+            const s64 shown = std::max((ready / period + 1) * period, last_shown + period);
+            if (follow && policy.TakeLeaveOut(0)) {
+                left_out++;
+                last_shown = shown;
+                latency = shown - handed_over;
+                policy.NoteShown(shown, 0, false);
+                continue;
+            }
+            repeats += last_shown != 0 && shown - last_shown > period;
+            last_shown = shown + period;
+            latency = last_shown - handed_over;
+            policy.NoteShown(shown, shown - ready, true);
+            policy.NoteShown(last_shown, last_shown - ready, false);
+        }
+    }
+};
+
+TEST_CASE("FrameGenPacingPolicy: no repeated refreshes and little waiting on a 120 Hz display",
+          "[video_core][frame_gen]") {
+    constexpr s64 PERIOD = 8'314'000;
+    FrameGenDisplay free_running{.period = PERIOD};
+    free_running.policy.SetRefreshPeriod(PERIOD);
+    free_running.Run(3600, 5'000'000, false);
+    CHECK(free_running.repeats > 25);
+
+    FrameGenDisplay locked{.period = PERIOD};
+    locked.policy.SetRefreshPeriod(PERIOD + 6'000); // (what the display says is a little off)
+    locked.Run(900, 5'000'000, true);
+    locked.repeats = 0;
+    for (int i = 0; i < 3600; ++i) {
+        locked.Run(1, 5'000'000, true);
+        // One refresh for the generated image, the work, and at most 4 ms of waiting
+        CHECK(locked.latency < PERIOD + 5'000'000 + 4'000'000);
+    }
+    CHECK(locked.repeats == 0);
+    CHECK(locked.left_out == 0);
+    CHECK(std::abs(locked.policy.LowMargin() - 2'000'000) < 700'000);
+}
+
+TEST_CASE("FrameGenPacingPolicy: drains images queued ahead", "[video_core][frame_gen]") {
+    constexpr s64 PERIOD = 8'314'000;
+    FrameGenDisplay display{.period = PERIOD};
+    display.policy.SetRefreshPeriod(PERIOD);
+    display.last_shown = display.now + 6 * PERIOD; // Three VBlanks' images are waiting
+    display.Run(720, 5'000'000, true);
+    CHECK(display.left_out >= 3);
+    CHECK(display.left_out <= 6);
+    CHECK(display.repeats <= 1); // (as it settles to being ready just in time)
+    CHECK(display.latency < PERIOD + 5'000'000 + 4'000'000);
+}
+
+TEST_CASE("FrameGenPacingPolicy: leaves the speed alone where it cannot follow",
+          "[video_core][frame_gen]") {
+    using Policy = VideoCore::FrameGenPacingPolicy;
+    constexpr double VBLANK_NS = 1e9 / 59.8261;
+    Policy policy;
+    CHECK(policy.SpeedScale(VBLANK_NS) == 1.0);
+    for (const s64 period : {s64{16'666'667}, s64{11'111'111}, s64{6'944'444}}) {
+        policy.SetRefreshPeriod(period);
+        policy.NoteShown(1'000'000'000, 2'000'000, true);
+        CHECK(policy.SpeedScale(VBLANK_NS) == 1.0);
+    }
+
+    // Never more than the matched rate and the largest correction, spikes left out
+    policy.SetRefreshPeriod(8'333'333);
+    s64 time = 1'000'000'000;
+    for (int i = 0; i < 64; ++i) {
+        policy.NoteShown(time += 8'333'333, i % 32 == 0 ? -90'000'000 : 2'000'000, true);
+    }
+    CHECK(policy.LowMargin() == 2'000'000);
+    for (int i = 0; i < 64; ++i) {
+        policy.NoteShown(time += 8'333'333, -90'000'000, true);
+    }
+    CHECK(policy.SpeedScale(VBLANK_NS) <=
+          VBLANK_NS / 16'666'666 + Policy::Thresholds::MAX_CORRECTION + 1e-9);
+
+    // An image is left out once where all wait for a refresh, not where one does not or right after
+    policy.Reset();
+    for (int i = 0; i < 32; ++i) {
+        CHECK_FALSE(policy.TakeLeaveOut(0));
+        policy.NoteShown(time += 8'333'333, 9'500'000, true);
+    }
+    CHECK(policy.TakeLeaveOut(0));
+    for (int i = 0; i < 63; ++i) {
+        policy.NoteShown(time += 8'333'333, 9'500'000, true);
+        CHECK_FALSE(policy.TakeLeaveOut(0));
+    }
+    policy.Reset();
+    for (int i = 0; i < 64; ++i) {
+        policy.NoteShown(time += 8'333'333, i % 8 == 0 ? 4'000'000 : 12'000'000, true);
+        CHECK_FALSE(policy.TakeLeaveOut(0));
+    }
+
+    // A stall starts it over, as does Reset
+    policy.NoteShown(time += Policy::Thresholds::STALE_NS + 1, 5'000'000, true);
+    CHECK(policy.LowMargin() == 5'000'000);
+    policy.Reset();
+    CHECK(policy.SpeedScale(VBLANK_NS) == 1.0);
+}
+
 } // namespace
+
+TEST_CASE("FrameGenPacingPolicy: takes a whole queue off at once", "[video_core][frame_gen]") {
+    constexpr s64 PERIOD = 8'314'000;
+    VideoCore::FrameGenPacingPolicy policy;
+    s64 time = 1'000'000'000;
+    const auto left_out = [&](s64 margin, u32 frames_waiting) {
+        policy.SetRefreshPeriod(PERIOD);
+        for (int i = 0; i < 40; ++i) {
+            policy.NoteShown(time += PERIOD, margin, true);
+            policy.NoteShown(time += PERIOD, 0, false);
+        }
+        int count = 0;
+        while (count < 100 && policy.TakeLeaveOut(frames_waiting)) {
+            count++;
+        }
+        return count;
+    };
+    CHECK(left_out(10'000'000, 0) == 1);
+    CHECK(left_out(18'000'000, 0) == 2);
+    CHECK(left_out(18'000'000, 3) == 8);
+    CHECK(left_out(18'000'000, 50) == 12);
+    // The GPU has too much to do: leaving images out would not empty the queue
+    CHECK(left_out(3'000'000, 3) == 0);
+
+    // What was still to be left out does not outlive a reset
+    policy.SetRefreshPeriod(PERIOD);
+    for (int i = 0; i < 40; ++i) {
+        policy.NoteShown(time += 2 * PERIOD, 18'000'000, true);
+    }
+    CHECK(policy.TakeLeaveOut(3));
+    policy.Reset();
+    CHECK_FALSE(policy.TakeLeaveOut(3));
+}

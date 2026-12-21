@@ -691,6 +691,13 @@ void Java_org_citra_citra_1emu_NativeLibrary_setDisplayRefreshInfo([[maybe_unuse
 #endif
 }
 
+void Java_org_citra_citra_1emu_NativeLibrary_setDisplayPresentationDeadline(
+    [[maybe_unused]] JNIEnv* env, [[maybe_unused]] jobject obj, jlong nanoseconds) {
+#ifdef ENABLE_VULKAN
+    Vulkan::FrameGenConfig::SetPresentationDeadline(nanoseconds);
+#endif
+}
+
 void Java_org_citra_citra_1emu_NativeLibrary_setSecondaryDisplayRefreshInfo(
     [[maybe_unused]] JNIEnv* env, [[maybe_unused]] jobject obj, jfloat active_hz,
     jfloat max_supported_hz) {

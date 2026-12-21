@@ -80,6 +80,7 @@ object RefreshRateUtil {
         val maxHz = display.supportedModes.maxOfOrNull { it.refreshRate } ?: activeHz
         try {
             NativeLibrary.setDisplayRefreshInfo(activeHz, maxHz)
+            NativeLibrary.setDisplayPresentationDeadline(display.presentationDeadlineNanos)
         } catch (_: UnsatisfiedLinkError) {
         }
     }

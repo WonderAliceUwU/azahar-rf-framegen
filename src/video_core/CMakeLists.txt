@@ -136,6 +136,7 @@ add_library(video_core STATIC EXCLUDE_FROM_ALL
     frame_liveness_explain.cpp
     heuristics/blur_target_policy.h
     heuristics/downscaled_target_policy.h
+    heuristics/frame_gen_pacing_policy.h
     heuristics/front_buffer_pacing_policy.h
     heuristics/late_readback_policy.h
     heuristics/low_latency_pacing_policy.h

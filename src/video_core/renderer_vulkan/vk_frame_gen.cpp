@@ -71,6 +71,18 @@ void SetShownRate(double rate) {
     shown_rate.store(rate, std::memory_order_relaxed);
 }
 
+namespace {
+std::atomic<s64> presentation_deadline{0};
+}
+
+s64 PresentationDeadline() {
+    return presentation_deadline.load(std::memory_order_relaxed);
+}
+
+void SetPresentationDeadline(s64 nanoseconds) {
+    presentation_deadline.store(std::max<s64>(nanoseconds, 0), std::memory_order_relaxed);
+}
+
 } // namespace FrameGenConfig
 
 FrameGen::FrameGen(const Instance& instance_, bool main_window_)

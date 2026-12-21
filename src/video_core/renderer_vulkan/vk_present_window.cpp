@@ -8,8 +8,11 @@
 #include "common/settings.h"
 #include "common/thread.h"
 #include "common/trace_markers.h"
+#include "core/core_timing.h"
 #include "core/frontend/emu_window.h"
 #ifdef ANDROID
+#include <span>
+#include <unistd.h>
 #include "video_core/renderer_vulkan/vk_frame_gen.h"
 #endif
 #include "video_core/renderer_vulkan/vk_front_buffer.h"
@@ -30,6 +33,14 @@ namespace {
 
 /// Marks the present ids of generated images, which the pacer does not follow
 constexpr u32 GENERATED_PRESENT_ID = 0x80000000u;
+
+/// How long before the display had to have it an image was ready (ns). The margin the display
+/// reports is for the refresh the image could have made; images ahead of it in the queue may have
+/// kept it waiting for whole refreshes more.
+s64 ReadyEarlyBy(const vk::PastPresentationTimingGOOGLE& timing) {
+    const s64 queued = static_cast<s64>(timing.actualPresentTime - timing.earliestPresentTime);
+    return static_cast<s64>(timing.presentMargin) + std::max<s64>(queued, 0);
+}
 
 bool CanBlitToSwapchain(const vk::PhysicalDevice& physical_device, vk::Format format) {
     const vk::FormatProperties props{physical_device.getFormatProperties(format)};
@@ -193,10 +204,11 @@ PresentWindow::PresentWindow(Frontend::EmuWindow& emu_window_, const Instance& i
         const std::vector fg_buffers = device.allocateCommandBuffers({
             .commandPool = frame_gen_pool,
             .level = vk::CommandBufferLevel::ePrimary,
-            .commandBufferCount = static_cast<u32>(frame_gen_slots.size()),
+            .commandBufferCount = static_cast<u32>(frame_gen_slots.size() * 2),
         });
         for (size_t i = 0; i < frame_gen_slots.size(); i++) {
-            frame_gen_slots[i].cmdbuf = fg_buffers[i];
+            frame_gen_slots[i].cmdbuf = fg_buffers[i * 2];
+            frame_gen_slots[i].show_cmdbuf = fg_buffers[i * 2 + 1];
             frame_gen_slots[i].done =
                 device.createFence({.flags = vk::FenceCreateFlagBits::eSignaled});
         }
@@ -609,6 +621,12 @@ void PresentWindow::UpdateDisplay() {
     const auto period = swapchain.GetRefreshPeriod();
 #endif
     pacer.SetDisplay(period, paced);
+#ifdef ANDROID
+    if (frame_gen) {
+        frame_gen_pacing.SetRefreshPeriod(swapchain.GetRefreshPeriod().count());
+        frame_gen_speed = 1.0;
+    }
+#endif
     if (front_buffer) {
         front_buffer->ResetPolicy();
     }
@@ -985,6 +1003,11 @@ void PresentWindow::NotifySurfaceChanged() {
 }
 
 #ifdef ANDROID
+u32 PresentWindow::FramesWaiting() {
+    std::scoped_lock lock{queue_mutex};
+    return static_cast<u32>(present_queue.size());
+}
+
 bool PresentWindow::PresentGenerated(Frame* frame,
                                      const std::function<void(bool)>& recreate_swapchain) {
     if (frame_gen->Paused()) {
@@ -1015,7 +1038,7 @@ bool PresentWindow::PresentGenerated(Frame* frame,
     (void)device.waitForFences(slot.done, VK_TRUE, std::numeric_limits<u64>::max());
     device.resetFences(slot.done);
 
-    const vk::CommandBuffer cmdbuf = slot.cmdbuf;
+    vk::CommandBuffer cmdbuf = slot.cmdbuf;
     cmdbuf.begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
     const vk::ImageSubresourceRange color_range{
         .aspectMask = vk::ImageAspectFlagBits::eColor,
@@ -1037,12 +1060,48 @@ bool PresentWindow::PresentGenerated(Frame* frame,
     cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
                            vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, drawn);
     frame_gen_meter->Begin(cmdbuf);
-    const bool generated = frame_gen->Record(cmdbuf, frame->image, frame->width, frame->height);
+    bool generated = frame_gen->Record(cmdbuf, frame->image, frame->width, frame->height);
     frame_gen_meter->End(cmdbuf, 0);
+    if (generated && frame_gen_in_step && frame_gen_pacing.TakeLeaveOut(FramesWaiting())) {
+        generated = false; // (Made all the same: the chain needs every real image)
+        frame_gen_stats.left_out++;
+    }
+    cmdbuf.end();
+
+    // The generation goes to the GPU by itself, before an image of the display is asked for: a
+    // submission starts once all it waits for is there, and the display may still have to let go
+    // of that image
+    static constexpr vk::PipelineStageFlags generation_wait_stage =
+        vk::PipelineStageFlagBits::eAllCommands;
+    const vk::SubmitInfo generation_submit = {
+        .waitSemaphoreCount = 1u,
+        .pWaitSemaphores = &frame->render_ready,
+        .pWaitDstStageMask = &generation_wait_stage,
+        .commandBufferCount = 1u,
+        .pCommandBuffers = &cmdbuf,
+    };
+    {
+        std::scoped_lock submit_lock{scheduler.submit_mutex};
+        try {
+            graphics_queue.submit(generation_submit, generated ? vk::Fence{} : slot.done);
+        } catch (vk::DeviceLostError& err) {
+            LOG_CRITICAL(Render_Vulkan, "Device lost during frame generation submit: {}",
+                         err.what());
+            UNREACHABLE();
+        }
+    }
+    const auto submitted = std::chrono::steady_clock::now();
     if (generated) {
         while (!swapchain.AcquireNextImage()) {
             recreate_swapchain(true);
         }
+        const auto acquired = std::chrono::steady_clock::now();
+        frame_gen_stats.to_submit_sum += (submitted - frame->submitted).count();
+        frame_gen_stats.image_wait_sum += (acquired - submitted).count();
+        frame_gen_stats.submit_count++;
+
+        cmdbuf = slot.show_cmdbuf;
+        cmdbuf.begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
         const vk::Image swapchain_image = swapchain.Image();
         const vk::Extent2D extent = swapchain.GetExtent();
         const vk::ImageMemoryBarrier to_dst{
@@ -1077,26 +1136,23 @@ bool PresentWindow::PresentGenerated(Frame* frame,
         };
         cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
                                vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, to_present);
+        cmdbuf.end();
     }
-    cmdbuf.end();
+    if (!generated) {
+        return true;
+    }
 
-    static constexpr std::array<vk::PipelineStageFlags, 2> wait_stages = {
-        vk::PipelineStageFlagBits::eAllCommands,
-        vk::PipelineStageFlagBits::eColorAttachmentOutput,
-    };
-    const vk::Semaphore present_ready =
-        generated ? swapchain.GetPresentReadySemaphore() : vk::Semaphore{};
-    const std::array wait_semaphores = {
-        frame->render_ready,
-        generated ? swapchain.GetImageAcquiredSemaphore() : vk::Semaphore{},
-    };
+    static constexpr vk::PipelineStageFlags show_wait_stage =
+        vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eTransfer;
+    const vk::Semaphore present_ready = swapchain.GetPresentReadySemaphore();
+    const vk::Semaphore image_acquired = swapchain.GetImageAcquiredSemaphore();
     const vk::SubmitInfo submit_info = {
-        .waitSemaphoreCount = generated ? 2u : 1u,
-        .pWaitSemaphores = wait_semaphores.data(),
-        .pWaitDstStageMask = wait_stages.data(),
+        .waitSemaphoreCount = 1u,
+        .pWaitSemaphores = &image_acquired,
+        .pWaitDstStageMask = &show_wait_stage,
         .commandBufferCount = 1u,
         .pCommandBuffers = &cmdbuf,
-        .signalSemaphoreCount = generated ? 1u : 0u,
+        .signalSemaphoreCount = 1u,
         .pSignalSemaphores = &present_ready,
     };
     // Shown a refresh before the image it leads up to, where that one has a time
@@ -1105,11 +1161,8 @@ bool PresentWindow::PresentGenerated(Frame* frame,
     const u64 refresh = static_cast<u64>(swapchain.GetRefreshPeriod().count());
     const u64 desired_time =
         present_id != 0 && frame->desired_time > refresh ? frame->desired_time - refresh : 0;
-    const bool own_queue = instance.HasSeparatePresentQueue();
     {
-        std::unique_lock submit_lock{scheduler.submit_mutex, std::defer_lock};
-        std::unique_lock surface_lock{recreate_surface_mutex, std::defer_lock};
-        std::lock(submit_lock, surface_lock);
+        std::scoped_lock submit_lock{scheduler.submit_mutex};
         try {
             graphics_queue.submit(submit_info, slot.done);
         } catch (vk::DeviceLostError& err) {
@@ -1117,21 +1170,37 @@ bool PresentWindow::PresentGenerated(Frame* frame,
                          err.what());
             UNREACHABLE();
         }
-        if (generated) {
-            if (own_queue) {
-                submit_lock.unlock();
-                std::scoped_lock present_lock{scheduler.present_mutex};
-                swapchain.Present(present_id, desired_time);
-            } else {
-                swapchain.Present(present_id, desired_time);
-            }
-        }
+    }
+    // Handed to the display once the GPU is done with it. Android may take an image that is not
+    // finished: if it then comes too late for its refresh, the last one is repeated, and all that
+    // follow are a refresh later from then on.
+    (void)device.waitForFences(slot.done, VK_TRUE, std::numeric_limits<u64>::max());
+    if (present_id != 0) {
+        frame_gen_ready[present_id % frame_gen_ready.size()] = {
+            present_id, static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                             std::chrono::steady_clock::now().time_since_epoch())
+                                             .count())};
+    }
+    {
+        std::scoped_lock lock{instance.HasSeparatePresentQueue() ? scheduler.present_mutex
+                                                                 : scheduler.submit_mutex,
+                              recreate_surface_mutex};
+        swapchain.Present(present_id, desired_time);
     }
     return true;
 }
 #endif
 
 #ifdef ANDROID
+s64 PresentWindow::GeneratedReadyEarlyBy(const vk::PastPresentationTimingGOOGLE& timing) {
+    const s64 deadline = FrameGenConfig::PresentationDeadline();
+    const FrameGenHandover& ready = frame_gen_ready[timing.presentID % frame_gen_ready.size()];
+    if (deadline > 0 && ready.present_id == timing.presentID) {
+        return static_cast<s64>(timing.actualPresentTime) - static_cast<s64>(ready.time) - deadline;
+    }
+    return ReadyEarlyBy(timing);
+}
+
 void PresentWindow::NoteShownForStats(const vk::PastPresentationTimingGOOGLE& timing,
                                       bool generated) {
     FrameGenStats& st = frame_gen_stats;
@@ -1146,6 +1215,25 @@ void PresentWindow::NoteShownForStats(const vk::PastPresentationTimingGOOGLE& ti
         st.refreshes[std::min<u64>(n, st.refreshes.size() - 1)]++;
     }
     st.last = t;
+    if (generated || st.generated == 0) {
+        if (st.margin_count < st.margins.size()) {
+            st.margins[st.margin_count++] =
+                generated ? GeneratedReadyEarlyBy(timing) : ReadyEarlyBy(timing);
+        }
+        if (t > timing.earliestPresentTime) {
+            st.queued_sum += t - timing.earliestPresentTime;
+        }
+    }
+    if (!generated) {
+        const FrameGenHandover& handover =
+            frame_gen_handovers[timing.presentID % frame_gen_handovers.size()];
+        if (handover.present_id == timing.presentID && t > handover.time) {
+            const u64 latency = t - handover.time;
+            st.latency_sum += latency;
+            st.latency_max = std::max(st.latency_max, latency);
+            st.latency_count++;
+        }
+    }
     (generated ? st.generated : st.real)++;
     // The overlay's rate, over about a second (top screen)
     if (is_main_window) {
@@ -1175,6 +1263,33 @@ void PresentWindow::NoteShownForStats(const vk::PastPresentationTimingGOOGLE& ti
                  (st.generated + st.real) / secs, st.refreshes[0],
                  st.refreshes[1], st.refreshes[2], st.refreshes[3], st.refreshes[4], gpu_ms,
                  gpu.spans, static_cast<double>(gpu.time.count()) / 1e7 / secs);
+        const auto margins = std::span{st.margins}.first(st.margin_count);
+        std::sort(margins.begin(), margins.end());
+        const auto margin_ms = [&](std::size_t percent) {
+            return margins.empty()
+                       ? 0.0
+                       : static_cast<double>(margins[(margins.size() - 1) * percent / 100]) / 1e6;
+        };
+        LOG_INFO(Render_Vulkan,
+                 "Frame generation ({} screen), hand-over to display: {:.1f} ms on average, {:.1f} "
+                 "at most; generated images ready early by {:.1f}/{:.1f}/{:.1f}/{:.1f} ms "
+                 "(least/10%/50%/90%), queued {:.1f} ms on average; "
+                 "{:.1f} ms to submit, {:.1f} ms for an image; deadline {:.1f} ms; {} left out; "
+                 "speed {:.4f}",
+                 is_main_window ? "top" : "bottom",
+                 st.latency_count ? static_cast<double>(st.latency_sum) / 1e6 / st.latency_count
+                                  : 0.0,
+                 static_cast<double>(st.latency_max) / 1e6, margin_ms(0), margin_ms(10),
+                 margin_ms(50), margin_ms(90),
+                 st.margin_count ? static_cast<double>(st.queued_sum) / 1e6 / st.margin_count : 0.0,
+                 st.submit_count ? st.to_submit_sum / 1e6 / st.submit_count : 0.0,
+                 st.submit_count ? st.image_wait_sum / 1e6 / st.submit_count : 0.0,
+                 static_cast<double>(FrameGenConfig::PresentationDeadline()) / 1e6, st.left_out,
+                 frame_gen_speed.load());
+        st.latency_sum = st.latency_max = st.queued_sum = 0;
+        st.left_out = 0;
+        st.to_submit_sum = st.image_wait_sum = st.submit_count = 0;
+        st.latency_count = st.margin_count = 0;
         st.since = st.last = t;
         st.generated = st.real = 0;
         st.refreshes = {};
@@ -1245,6 +1360,14 @@ void PresentWindow::CopyToSwapchain(Frame* frame) {
     }
 #endif
 
+#ifdef ANDROID
+    if (frame_gen && frame->present_id != 0) {
+        frame_gen_handovers[frame->present_id % frame_gen_handovers.size()] = {
+            frame->present_id, static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                    frame->submitted.time_since_epoch())
+                                                    .count())};
+    }
+#endif
     // Frame generation: the image between the last one and this one goes first, a refresh before
 #ifdef ANDROID
     const bool generation_took_render_ready =
@@ -1406,7 +1529,11 @@ void PresentWindow::CopyToSwapchain(Frame* frame) {
         for (const vk::PastPresentationTimingGOOGLE& timing : swapchain.TakePresentTimings()) {
 #ifdef ANDROID
             if (frame_gen) {
-                NoteShownForStats(timing, (timing.presentID & GENERATED_PRESENT_ID) != 0);
+                const bool generated = (timing.presentID & GENERATED_PRESENT_ID) != 0;
+                NoteShownForStats(timing, generated);
+                frame_gen_pacing.NoteShown(static_cast<s64>(timing.actualPresentTime),
+                                           generated ? GeneratedReadyEarlyBy(timing) : 0,
+                                           generated);
             }
 #endif
             if (timing.presentID & GENERATED_PRESENT_ID) {
@@ -1417,6 +1544,19 @@ void PresentWindow::CopyToSwapchain(Frame* frame) {
             Common::Hitches::NotePresentShown(timing.presentID, timing.actualPresentTime,
                                               timing.presentMargin);
         }
+#ifdef ANDROID
+        if (frame_gen) {
+            // At another speed than the normal one there is no display to keep step with
+            const double image_period = frame_gen_image_period.load();
+            frame_gen_in_step =
+                generation_took_render_ready && Settings::GetFrameLimit() == 100.0;
+            frame_gen_speed =
+                frame_gen_in_step
+                    ? frame_gen_pacing.SpeedScale(
+                          image_period > 0 ? image_period : 1e9 / SCREEN_REFRESH_RATE)
+                    : 1.0;
+        }
+#endif
     }
 }
 

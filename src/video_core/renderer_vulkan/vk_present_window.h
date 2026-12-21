@@ -11,6 +11,7 @@
 #include <mutex>
 #include <queue>
 #include "common/polyfill_thread.h"
+#include "video_core/heuristics/frame_gen_pacing_policy.h"
 #include "video_core/frame_pacer.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_swapchain.h"
@@ -90,6 +91,9 @@ public:
     }
     void SetImagePeriod(double nanoseconds) {
         pacer.SetImagePeriod(nanoseconds);
+#ifdef ANDROID
+        frame_gen_image_period = nanoseconds;
+#endif
     }
 
     /// Returns the last used render frame. Null where there is nothing to draw into, because the
@@ -133,6 +137,11 @@ public:
     /// Emulation speed, relative to the nominal one, that keeps VBlanks in step with the
     /// refreshes of the display. 1 where that is not known or not wanted.
     double SpeedScale() const {
+#ifdef ANDROID
+        if (frame_gen) {
+            return frame_gen_speed.load(std::memory_order_relaxed);
+        }
+#endif
         return pacer.SpeedScale();
     }
 
@@ -245,7 +254,8 @@ private:
     /// shown before each composited one, each with its own submission
     std::unique_ptr<FrameGen> frame_gen;
     struct FrameGenSlot {
-        vk::CommandBuffer cmdbuf;
+        vk::CommandBuffer cmdbuf;      ///< The generation
+        vk::CommandBuffer show_cmdbuf; ///< The generated image into the display's
         vk::Fence done;
     };
     vk::CommandPool frame_gen_pool{};
@@ -258,17 +268,45 @@ private:
         u32 generated{};
         u32 real{};
         std::array<u32, 5> refreshes{}; ///< images by how many refreshes after the one before
+        u64 latency_sum{}; ///< real images: from the emulation's hand-over to the display, ns
+        u64 latency_max{};
+        u64 to_submit_sum{}; ///< from the hand-over to the generation's submission, ns
+        u64 image_wait_sum{}; ///< waiting for the display to have an image free, ns
+        u32 submit_count{};
+        u32 left_out{};   ///< generated images not shown, to shorten the queue
+        u64 queued_sum{}; ///< generated ones: whole refreshes behind others, ns
+        u32 latency_count{};
+        std::array<s64, 512> margins{}; ///< generated ones: how early they were ready, ns
+        u32 margin_count{};
         u64 second_since{};             ///< (The overlay's, over a second)
         u32 second_generated{};
         u32 second_real{};
     } frame_gen_stats;
     bool frame_gen_slow_display_logged{};
+    /// Keeps the emulation at one VBlank per two refreshes (FramePacer is off with frame generation)
+    VideoCore::FrameGenPacingPolicy frame_gen_pacing;
+    std::atomic<double> frame_gen_speed{1.0};
+    bool frame_gen_in_step{}; ///< Whether the speed follows the display (present thread)
+    std::atomic<double> frame_gen_image_period{}; ///< (SetImagePeriod; 0: a 3DS VBlank)
+    /// When the emulation handed over the images on their way to the display, by present id
+    struct FrameGenHandover {
+        u32 present_id{};
+        u64 time{};
+    };
+    std::array<FrameGenHandover, 32> frame_gen_handovers{};
+    /// How long before the display had to have it the generated image was ready (ns)
+    s64 GeneratedReadyEarlyBy(const vk::PastPresentationTimingGOOGLE& timing);
+    /// When the GPU was done with the generated images, by present id. (The margin the display
+    /// reports for images queued behind others leaves out part of their wait.)
+    std::array<FrameGenHandover, 32> frame_gen_ready{};
     /// The GPU time of the generation (into the chain, its passes)
     std::unique_ptr<GpuSpanMeter> frame_gen_meter;
     void NoteShownForStats(const vk::PastPresentationTimingGOOGLE& timing, bool generated);
     /// Records and submits the generation for frame (taking its render_ready) and presents the
     /// generated image if there is one. False when it did nothing (frame generation unusable)
     bool PresentGenerated(Frame* frame, const std::function<void(bool)>& recreate_swapchain);
+    /// Frames handed over that the present thread has not taken yet
+    u32 FramesWaiting();
 #endif
     /// Whether the swapchain shows every image and tells when, which pacing needs
     std::atomic_bool can_pace{};
