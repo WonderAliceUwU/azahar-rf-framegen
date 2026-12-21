@@ -59,6 +59,56 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(WideScreenPolicy::FindProjectionAxis(split, custom_ratios) == 1);
     }
 
+    SECTION("FindCombinedProjectionAxis finds a projection multiplied by the camera's matrix") {
+        using Rows = std::array<std::array<f32, 4>, 4>;
+        const std::array<f32, 4> ratios{5.f / 3.f, 0.f, 0.f, 0.f};
+        const auto find = [&ratios](const Rows& rows, bool reversed, std::size_t base = 0) {
+            Uniforms u{};
+            for (std::size_t i = 0; i < rows.size(); i++) {
+                auto& f = u.f[base + i];
+                f.x = f24::FromFloat32(rows[i][reversed ? 3 : 0]);
+                f.y = f24::FromFloat32(rows[i][reversed ? 2 : 1]);
+                f.z = f24::FromFloat32(rows[i][reversed ? 1 : 2]);
+                f.w = f24::FromFloat32(rows[i][reversed ? 0 : 3]);
+            }
+            CHECK(WideScreenPolicy::FindProjectionAxis(u, ratios) == -1);
+            return WideScreenPolicy::FindCombinedProjectionAxis(u, ratios);
+        };
+        // As Monster Hunter 3 Ultimate uploads it (there in reverse), a turned top screen
+        const Rows camera{{{0.f, 2.0496f, -0.63082f, 337.28f},
+                           {-1.2867f, -0.00073074f, -0.0023908f, -129.24f},
+                           {0.f, -0.29232f, -0.95639f, -277.17f},
+                           {0.f, -0.2923f, -0.95633f, -227.16f}}};
+        CHECK(find(camera, true) == 1);
+        CHECK(find(camera, false) == 1);
+        CHECK(find(camera, true, 90) == 1);
+
+        // An upright one, and an object's scale on top
+        CHECK(find({camera[1], camera[0], camera[2], camera[3]}, true) == 0);
+        Rows scaled = camera;
+        for (auto& row : scaled) {
+            for (std::size_t i = 0; i < 3; i++) {
+                row[i] *= 2.5f;
+            }
+        }
+        CHECK(find(scaled, true) == 1);
+
+        // Not another shape, an orthographic projection (no W row), or bones one after another
+        Rows square = camera;
+        square[1][0] = -2.1445f;
+        CHECK(find(square, true) == -1);
+        Rows flat = camera;
+        flat[3] = {0.f, 0.f, 0.f, 1.f};
+        CHECK(find(flat, true) == -1);
+        const Rows bones{{{0.f, 1.f, 0.f, 10.f},
+                          {-0.6f, 0.f, 0.f, 20.f},
+                          {0.f, 0.f, 1.f, 30.f},
+                          {0.8f, 0.f, 0.6f, 40.f}}};
+        CHECK(find(bones, true) == -1);
+        CHECK(find(bones, false) == -1);
+        CHECK(find(Rows{}, false) == -1);
+    }
+
     SECTION("ParseConfig handles overrides, comments, whitespace, and Reset") {
         WideScreenPolicy policy;
         policy.ParseConfig("# Luigi-style override\n"

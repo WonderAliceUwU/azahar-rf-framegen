@@ -20,6 +20,17 @@
 
 namespace Pica {
 
+namespace {
+
+bool IsKnownRatio(f32 ratio, const std::array<f32, 4>& ratios) {
+    return std::ranges::any_of(ratios, [ratio](f32 wanted) {
+        return wanted > 0.f &&
+               std::abs(ratio - wanted) <= WideScreenPolicy::Thresholds::RATIO_TOLERANCE * wanted;
+    });
+}
+
+} // namespace
+
 s8 WideScreenPolicy::FindProjectionAxis(const Uniforms& uniforms,
                                         const std::array<f32, 4>& ratios) {
     for (std::size_t base = 0; base + 3 < uniforms.f.size(); base++) {
@@ -41,13 +52,59 @@ s8 WideScreenPolicy::FindProjectionAxis(const Uniforms& uniforms,
         const f32 one = std::abs(turned ? first_y : first_x);
         const f32 other = std::abs(turned ? second_x : second_y);
         const f32 ratio = std::max(one, other) / std::min(one, other);
-        const bool known = std::ranges::any_of(ratios, [ratio](f32 wanted) {
-            return wanted > 0.f && std::abs(ratio - wanted) <= Thresholds::RATIO_TOLERANCE * wanted;
-        });
-        if (!known) {
+        if (!IsKnownRatio(ratio, ratios)) {
             continue;
         }
         return one < other ? s8{0} : s8{1};
+    }
+    return -1;
+}
+
+s8 WideScreenPolicy::FindCombinedProjectionAxis(const Uniforms& uniforms,
+                                                const std::array<f32, 4>& ratios) {
+    using Row = std::array<f32, 3>;
+    const auto dot = [](const Row& a, const Row& b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    };
+    // (Squares throughout: lengths only matter as ratios)
+    const auto perpendicular = [&dot](const Row& a, const Row& b, f32 squares) {
+        const f32 d = dot(a, b);
+        constexpr f32 TOLERANCE = Thresholds::COMBINED_PERPENDICULAR_TOLERANCE;
+        return d * d <= TOLERANCE * TOLERANCE * squares;
+    };
+    for (std::size_t base = 0; base + 3 < uniforms.f.size(); base++) {
+        for (const bool reversed : {false, true}) {
+            const auto row = [&](std::size_t i) {
+                const auto& f = uniforms.f[base + i];
+                return reversed ? Row{f.y.ToFloat32(), f.z.ToFloat32(), f.w.ToFloat32()}
+                                : Row{f.x.ToFloat32(), f.y.ToFloat32(), f.z.ToFloat32()};
+            };
+            const Row depth = row(2);
+            const Row w = row(3);
+            const f32 depth_square = dot(depth, depth);
+            const f32 w_square = dot(w, w);
+            const f32 along = dot(depth, w);
+            if (!(depth_square > 0.f) || !(w_square > 0.f) ||
+                along * along < (1.f - Thresholds::COMBINED_PARALLEL_TOLERANCE) * depth_square *
+                                    w_square) {
+                continue;
+            }
+            const Row first = row(0);
+            const Row second = row(1);
+            const f32 first_square = dot(first, first);
+            const f32 second_square = dot(second, second);
+            if (!(first_square > 0.f) || !(second_square > 0.f) ||
+                !perpendicular(first, second, first_square * second_square) ||
+                !perpendicular(first, w, first_square * w_square) ||
+                !perpendicular(second, w, second_square * w_square)) {
+                continue;
+            }
+            const f32 ratio = std::sqrt(std::max(first_square, second_square) /
+                                        std::min(first_square, second_square));
+            if (IsKnownRatio(ratio, ratios)) {
+                return first_square < second_square ? s8{0} : s8{1};
+            }
+        }
     }
     return -1;
 }

@@ -64,6 +64,11 @@ public:
         static constexpr f32 RATIO_TOLERANCE = 0.006f;
         /// Tolerance for checking row 3 of a perspective matrix equals (0, 0, +/-1, 0).
         static constexpr f32 PROJECTION_Z_TOLERANCE = 1e-3f;
+        /// How far from a right angle (cosine) the rows of a combined view and projection matrix may
+        /// be: f24 uniforms carry about 5 digits, an unrelated matrix is off by far more.
+        static constexpr f32 COMBINED_PERPENDICULAR_TOLERANCE = 0.01f;
+        /// How far from parallel (1 - cosine squared) its depth and W rows may be, likewise.
+        static constexpr f32 COMBINED_PARALLEL_TOLERANCE = 1e-3f;
         /// NDC edge threshold above which a small flat quad counts as a full-screen fade/filter.
         static constexpr f32 FULL_SCREEN_EDGE = 0.98f;
         /// Maximum unclamped |NDC| extent for a perspective full-screen overlay quad (allows
@@ -141,6 +146,13 @@ public:
     /// projection matrix among float uniforms, or -1 if none is present.
     [[nodiscard]] static s8 FindProjectionAxis(const Uniforms& uniforms,
                                                const std::array<f32, 4>& ratios);
+
+    /// The same for a projection already multiplied by the camera's (and an object's) matrix, as
+    /// Monster Hunter 3 Ultimate uploads it: its rows for x, y and W are at right angles, the first
+    /// two as long as the plain projection's scales, and the depth row is parallel to W's. The
+    /// translation may be the last component of each row or, uploaded in reverse, the first.
+    [[nodiscard]] static s8 FindCombinedProjectionAxis(const Uniforms& uniforms,
+                                                       const std::array<f32, 4>& ratios);
 
     /// Returns the host half-viewport height (`viewport_height * 0.5`) used to snap squeezed
     /// flat-2D Y coordinates to exact host pixel boundaries (`floor(y * half_h + 0.5) / half_h`),
@@ -428,6 +440,9 @@ public:
         if (epoch_seen != vs_setup.uniforms_epoch) {
             epoch_seen = vs_setup.uniforms_epoch;
             axis = FindProjectionAxis(vs_setup.uniforms, ratios);
+            if (axis < 0) {
+                axis = FindCombinedProjectionAxis(vs_setup.uniforms, ratios);
+            }
         }
         if (axis == 0) {
             out.x = current_factor;
