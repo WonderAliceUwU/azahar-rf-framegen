@@ -87,7 +87,7 @@ Other costs:
 - **Image.** DS menus, text and sprites are low-resolution pixel art, a bad case for motion estimation
   (expected, not tested). The queue's texture holds both screens one above the other, so the top one must be cropped.
 - **It needs 60 different frames.** Most DS games run at 30, so half the emulated frames are repeats, which
-  the generator must detect. With a 60 fps cheat every frame is new. This is where the [60fps-ds-3ds](https://github.com/WonderAliceUwU/60fps-ds-3ds) cheats help.
+  the generator must detect. With a 60 fps cheat every frame is new. This is where the [ds-3ds-60fps-120fps](https://github.com/WonderAliceUwU/ds-3ds-60fps-120fps) cheats help.
 
 A cheaper chain is possible (run it on the DS image at internal resolution instead of the window), but that
 does not remove the latency.
@@ -104,7 +104,7 @@ scheduled at `:2537-2539` and `:2675`). There are two ways to get 120:
    overclocked ARM9. This breaks the console's timing for every game.
 
 **Do the 60 fps cheats change that?** Not really. They take a game from 2 VBlanks per step to 1, which is
-already the DS limit ([METHOD.md](https://github.com/WonderAliceUwU/60fps-ds-3ds/blob/main/docs/METHOD.md), 5b). They do leave a map of the places that depend on the step, so a
+already the DS limit ([METHOD.md](https://github.com/WonderAliceUwU/ds-3ds-60fps-120fps/blob/main/docs/METHOD.md), 5b). They do leave a map of the places that depend on the step, so a
 120 version would know where to look. But it would be a second full port per game: speeds ÷2 again,
 gravity ÷4 again, timers ×2 again, less fixed-point precision, and everything still locked to VBlank
 (menus, scripts) at double speed. Some scenes do not hold 60 on the DS's CPU even now.
@@ -140,4 +140,4 @@ have not been tried in it; as a separate app it needs its own import of the chea
   melonDS-android (`909647b`): https://github.com/rafaelvcaetano/melonDS-android
 - Android's 60 Hz default for games: https://developer.android.com/games/optimize/display-refresh-rate-change
 - The developer option: https://9to5google.com/how-to-disable-default-frame-rates-for-games/
-- [LSFG-azahar.md](LSFG-azahar.md), [METHOD.md](https://github.com/WonderAliceUwU/60fps-ds-3ds/blob/main/docs/METHOD.md)
+- [LSFG-azahar.md](LSFG-azahar.md), [METHOD.md](https://github.com/WonderAliceUwU/ds-3ds-60fps-120fps/blob/main/docs/METHOD.md)

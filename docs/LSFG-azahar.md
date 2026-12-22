@@ -3,7 +3,7 @@
 Question: can the Android build of the azahar-rf fork (`io.github.rfandango.azahar[.rf120]`)
 get a built-in Lossless Scaling Frame Generation (LSFG) pass, as Peanuts
 Native has, so that Super Mario 3D Land with the real-60 mod from
-[60fps-ds-3ds](https://github.com/WonderAliceUwU/60fps-ds-3ds) (logic every VBlank, 60 images/s)
+[ds-3ds-60fps-120fps](https://github.com/WonderAliceUwU/ds-3ds-60fps-120fps) (logic every VBlank, 60 images/s)
 is shown at 120 images/s on the Retroid's 120 Hz top screen? This replaces the "real 120" route
 (120 emulated VBlanks/s), which keeps needing per-game fixes (camera, jumps, intro).
 
