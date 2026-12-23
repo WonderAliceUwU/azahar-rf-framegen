@@ -126,6 +126,41 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(policy.Ratios()[1] == 0.f);
     }
 
+    SECTION("Decide widens a scene on the bottom screen only with field = bottom") {
+        WideScreenPolicy policy;
+        RegsInternal regs{};
+        ShaderSetup vs_setup{};
+        // The overworld of Inazuma Eleven 1 and 2, as uploaded: turned, 4:3, 16 degrees high
+        vs_setup.uniforms = MakeProjectionUniforms(86, 0.f, 7.11603f, -5.33735f, 0.f, -1.f);
+        vs_setup.uniforms_epoch = 1;
+        regs.rasterizer.viewport_size_x.Assign(ToF24Raw(120.f));
+        regs.rasterizer.viewport_size_y.Assign(ToF24Raw(160.f));
+        regs.rasterizer.viewport_corner.y.Assign(112);
+        const auto decide = [&](f32 half_height) {
+            regs.rasterizer.viewport_size_y.Assign(ToF24Raw(half_height));
+            return policy.Decide(
+                regs, vs_setup, [] { return false; }, [](DrawBox&) { return false; });
+        };
+        CHECK(decide(160.f) == WideScales{});
+        CHECK_FALSE(policy.DrawsWide());
+
+        policy.ParseConfig("field = bottom\n");
+        const WideScales scales = decide(160.f);
+        CHECK(policy.DrawsWide());
+        CHECK(scales.x == 1.f);
+        CHECK(scales.y == 0.75f);
+        CHECK(scales.flat == 0.75f);
+        // The top screen is not touched, and a 5:3 projection there is not taken for the field's
+        CHECK(decide(200.f) == WideScales{});
+        // The same uniforms looked at for each screen by its own shape
+        policy.SetFactor(15.f / 16.f);
+        CHECK(decide(200.f).y == 1.f);
+        CHECK(decide(160.f).y == 0.75f);
+
+        policy.Reset();
+        CHECK(decide(160.f) == WideScales{});
+    }
+
     SECTION("Decide preserves bottom screen, full-screen fades, and GPU-texture filters") {
         WideScreenPolicy policy;
         RegsInternal regs{};

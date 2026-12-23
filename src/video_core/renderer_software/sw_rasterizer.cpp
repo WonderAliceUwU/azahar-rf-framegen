@@ -118,6 +118,12 @@ void RasterizerSoftware::AddTriangle(const Pica::OutputVertex& v0, const Pica::O
     boost::container::static_vector<Vertex, MAX_VERTICES> buffer_a = {v0, v1, v2};
     boost::container::static_vector<Vertex, MAX_VERTICES> buffer_b;
 
+    // A screen shown at another shape than the console's (the other renderers do this in the
+    // host's vertex shader)
+    for (Vertex& vertex : buffer_a) {
+        Pica::WideScreenPolicy::WidenVertex(pica.GetWideScales(), vertex);
+    }
+
     FlipQuaternionIfOpposite(buffer_a[1].quat, buffer_a[0].quat);
     FlipQuaternionIfOpposite(buffer_a[2].quat, buffer_a[0].quat);
 

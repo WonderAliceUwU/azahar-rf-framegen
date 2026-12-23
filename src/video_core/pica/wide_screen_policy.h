@@ -96,6 +96,11 @@ public:
         static constexpr f32 MULTI_QUAD_MAX_ABS_NDC = 1.35f;
         /// Draws between periodic widescreen classification logs in profile builds.
         static constexpr u32 STATS_LOG_EVERY = 16384;
+        /// Shape of the bottom screen, and of a scene drawn for it.
+        static constexpr f32 BOTTOM_RATIO = 4.f / 3.f;
+        /// Shape a scene on the bottom screen is widened to (`field = bottom`): the 16:9 display
+        /// it is meant to be shown on.
+        static constexpr f32 BOTTOM_WIDE_RATIO = 16.f / 9.f;
     };
 
     void SetFactor(f32 value) noexcept {
@@ -104,6 +109,11 @@ public:
 
     [[nodiscard]] const WideScales& GetScales() const noexcept {
         return scales;
+    }
+
+    /// The same for the bottom screen (4:3 -> 16:9 is 3/4); 1 leaves its draws alone.
+    void SetBottomFactor(f32 value) noexcept {
+        bottom_factor.store(value, std::memory_order_relaxed);
     }
 
     void SetScales(WideScales next) noexcept {
@@ -130,8 +140,10 @@ public:
         enabled = true;
         keeps_flat_shape = true;
         axis = -1;
+        axis_is_bottom = false;
         epoch_seen = 0;
         ratios = {5.f / 3.f, 0.f, 0.f, 0.f};
+        bottom_factor.store(1.f, std::memory_order_relaxed);
         scales = {};
         draws_wide = false;
     }
@@ -421,27 +433,35 @@ public:
                                     SmallDrawBoxFn&& small_draw_box,
                                     MultiQuadFlatFn&& is_multi_quad_full_screen_flat = {}) {
         WideScales out;
-        const f32 current_factor = factor.load(std::memory_order_relaxed);
-        draws_wide = current_factor != 1.f && enabled;
+        f32 current_factor = factor.load(std::memory_order_relaxed);
+        const f32 current_bottom_factor = bottom_factor.load(std::memory_order_relaxed);
+        draws_wide = (current_factor != 1.f || current_bottom_factor != 1.f) && enabled;
         if (!draws_wide) {
             return out;
         }
 
-        // Bottom screen (240x320 either orientation) always keeps its native shape.
+        // Bottom screen (240x320 either orientation) keeps its native shape unless the game's
+        // scene is on it and is to be widened there.
         const auto& rasterizer = regs.rasterizer;
         const f32 half_width = f24::FromRaw(rasterizer.viewport_size_x).ToFloat32();
         const f32 half_height = f24::FromRaw(rasterizer.viewport_size_y).ToFloat32();
-        if ((half_width == 120.f && half_height == 160.f) ||
-            (half_width == 160.f && half_height == 120.f)) {
+        const bool bottom = (half_width == 120.f && half_height == 160.f) ||
+                            (half_width == 160.f && half_height == 120.f);
+        if (bottom) {
             NoteBottomScreen();
+            current_factor = current_bottom_factor;
+        }
+        if (current_factor == 1.f) {
             return out;
         }
 
-        if (epoch_seen != vs_setup.uniforms_epoch) {
+        if (epoch_seen != vs_setup.uniforms_epoch || axis_is_bottom != bottom) {
             epoch_seen = vs_setup.uniforms_epoch;
-            axis = FindProjectionAxis(vs_setup.uniforms, ratios);
+            axis_is_bottom = bottom;
+            const std::array<f32, 4>& wanted = bottom ? BOTTOM_RATIOS : ratios;
+            axis = FindProjectionAxis(vs_setup.uniforms, wanted);
             if (axis < 0) {
-                axis = FindCombinedProjectionAxis(vs_setup.uniforms, ratios);
+                axis = FindCombinedProjectionAxis(vs_setup.uniforms, wanted);
             }
         }
         if (axis == 0) {
@@ -451,10 +471,12 @@ public:
         }
 
         bool full_screen_flat_verified = false;
-        const bool whole_top_screen = half_width == 120.f && half_height == 200.f &&
-                                      rasterizer.viewport_corner.x == 0 &&
-                                      rasterizer.viewport_corner.y == 0;
-        if (whole_top_screen) {
+        // (Inazuma Eleven 1-2-3 draws both screens in one 240x512 buffer, 112 lines in: for the
+        // bottom screen, whose widening is asked for by name, the size is enough)
+        const bool whole_screen = half_width == 120.f && half_height == (bottom ? 160.f : 200.f) &&
+                                  (bottom || (rasterizer.viewport_corner.x == 0 &&
+                                              rasterizer.viewport_corner.y == 0));
+        if (whole_screen) {
             const bool gpu_picture = keeps_flat_shape && takes_gpu_picture();
             if (keeps_flat_shape) {
                 out.flat = gpu_picture ? 1.f : current_factor;
@@ -501,7 +523,7 @@ public:
             lit_3d_mesh) {
             out.flat = out.y;
         }
-        if (whole_top_screen && out.flat != 1.f && !lit_3d_mesh) {
+        if (whole_screen && out.flat != 1.f && !lit_3d_mesh) {
             out.snap_flat = true;
         }
         NoteDecision(current_factor, out);
@@ -531,10 +553,14 @@ private:
     void NoteDecision(f32, const WideScales&) noexcept {}
 #endif
 
+    static constexpr std::array<f32, 4> BOTTOM_RATIOS{Thresholds::BOTTOM_RATIO, 0.f, 0.f, 0.f};
+
     std::atomic<f32> factor{1.f};
+    std::atomic<f32> bottom_factor{1.f};
     bool draws_wide{};
     WideScales scales{};
     s8 axis{-1};
+    bool axis_is_bottom{};
     u32 epoch_seen{};
     bool enabled{true};
     bool keeps_flat_shape{true};

@@ -150,6 +150,10 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
             enabled = false;
         } else if (compact == "hud=stretch") {
             keeps_flat_shape = false;
+        } else if (compact == "field=bottom") {
+            // Prototype: the draws only. Showing that screen on the 16:9 display, and only while
+            // the game says its overworld is on, is still to be done.
+            SetBottomFactor(Thresholds::BOTTOM_RATIO / Thresholds::BOTTOM_WIDE_RATIO);
         } else if (compact.starts_with("ratio=")) {
             const f32 ratio = std::strtof(compact.c_str() + 6, nullptr);
             for (f32& entry : ratios) {
@@ -167,6 +171,7 @@ void WideScreenPolicy::LoadPatch(u64 program_id) {
     keeps_flat_shape = true;
     epoch_seen = 0;
     ratios = {5.f / 3.f, 0.f, 0.f, 0.f};
+    SetBottomFactor(1.f);
     // Games whose projection is not in the console's plain 5:3.
     struct KnownGame {
         u64 program_id;
