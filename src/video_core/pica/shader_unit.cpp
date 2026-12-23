@@ -9,7 +9,12 @@
 
 namespace Pica {
 
-ShaderUnit::ShaderUnit(GeometryEmitter* emitter) : emitter_ptr{emitter} {}
+ShaderUnit::ShaderUnit(GeometryEmitter* emitter) : emitter_ptr{emitter} {
+    // As the shaders generated for the host's GPU start (see glsl_shader_decompiler.cpp). Inazuma
+    // Eleven 1-2-3 has one that never writes the W of a position it then transforms: at 0 its
+    // sprites were not drawn in software, and its full-screen fade was not recognised as one
+    temporary.fill({f24::Zero(), f24::Zero(), f24::Zero(), f24::One()});
+}
 
 ShaderUnit::~ShaderUnit() = default;
 
