@@ -250,6 +250,10 @@ void RasterizerAccelerated::SetFreeCam(const std::array<f32, 16>& matrix, bool s
 }
 #endif
 
+void RasterizerAccelerated::SetBottomWideFactor(f32 factor) {
+    pica.SetBottomWideFactor(factor);
+}
+
 void RasterizerAccelerated::SetWideFactor(f32 factor) {
     pica.SetWideFactor(factor);
 }

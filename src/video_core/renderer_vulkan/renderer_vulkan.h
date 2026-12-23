@@ -272,6 +272,9 @@ private:
     /// The factor last given to the rasterizer for a top screen shown at another shape than
     /// the console's, for saying so when it changes
     f32 last_wide_factor{1.f};
+    /// The image being composed shows the game's world in the top screen's place, and the map in the
+    /// bottom one's (Layout::FieldLayout)
+    bool field_shown{};
     bool screenRendered;
     u64 previous_game_frame_tick{};
 };

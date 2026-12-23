@@ -130,6 +130,18 @@ u32 ExternalModsRefresh(u64 program_id) {
     return refresh;
 }
 
+std::string ExternalModsFile(u64 program_id, const std::string& name) {
+    std::string path =
+        fmt::format("{}mods/{:016X}/{}", FileUtil::GetUserPath(FileUtil::UserPath::LoadDir),
+                    GetModId(program_id), name);
+    for (const auto& [id, dir] : GetEnabledExternalModDirs(program_id)) {
+        if (FileUtil::Exists(dir + name)) {
+            path = dir + name;
+        }
+    }
+    return path;
+}
+
 /**
  * Get the decompressed size of an LZSS compressed ExeFS file
  * @param buffer Buffer of compressed file

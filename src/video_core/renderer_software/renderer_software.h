@@ -34,6 +34,9 @@ public:
     }
 
     void SwapBuffers() override;
+
+    /// Whether only the middle of the top screen's picture is to be shown now
+    [[nodiscard]] bool CropsTop() const;
     void TryPresent(int timeout_ms, bool is_secondary) override {}
 
 private:

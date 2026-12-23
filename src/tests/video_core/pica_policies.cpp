@@ -4,7 +4,10 @@
 
 #include <array>
 #include <bit>
+#include <cmath>
+#include <optional>
 #include <catch2/catch_test_macros.hpp>
+#include "core/frontend/framebuffer_layout.h"
 #include "video_core/pica/list_repeat_policy.h"
 #include "video_core/pica/program_analysis.h"
 #include "video_core/pica/texture_usage_policy.h"
@@ -144,7 +147,16 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(decide(160.f) == WideScales{});
         CHECK_FALSE(policy.DrawsWide());
 
-        policy.ParseConfig("field = bottom\n");
+        policy.ParseConfig("field = bottom\nfield_flag = 0042FA0C 002B3AFC\nfield_map = 4:3\n");
+        CHECK(policy.Field().Wanted());
+        CHECK(policy.Field().CropsMap());
+        policy.SetBottomFactor(0.75f);
+        // The world is not on: everything is as in any game
+        CHECK(decide(160.f) == WideScales{});
+        CHECK_FALSE(policy.DrawsWide());
+
+        CHECK(policy.Field().SetDrawn(true));
+        CHECK_FALSE(policy.Field().SetDrawn(true));
         const WideScales scales = decide(160.f);
         CHECK(policy.DrawsWide());
         CHECK(scales.x == 1.f);
@@ -152,13 +164,72 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(scales.flat == 0.75f);
         // The top screen is not touched, and a 5:3 projection there is not taken for the field's
         CHECK(decide(200.f) == WideScales{});
-        // The same uniforms looked at for each screen by its own shape
+        // Nor is it with a factor of its own: it is shown in the 4:3 place meanwhile
         policy.SetFactor(15.f / 16.f);
         CHECK(decide(200.f).y == 1.f);
         CHECK(decide(160.f).y == 0.75f);
 
         policy.Reset();
         CHECK(decide(160.f) == WideScales{});
+    }
+
+    SECTION("The field policy goes by the game's stamp and by the buffer that is shown") {
+        FieldScreenPolicy field;
+        CHECK_FALSE(field.Sample([](VAddr) { return std::optional<u32>{1}; }));
+
+        field.Configure(true, 0x100, 0x200);
+        const auto sample = [&](u32 stamp, u32 count) {
+            return field.Sample([&](VAddr address) -> std::optional<u32> {
+                return address == 0x100 ? stamp : count;
+            });
+        };
+        CHECK(sample(1001, 1000));
+        CHECK(sample(1001, 1004));
+        CHECK_FALSE(sample(0, 3));      // off: another screen of the game
+        CHECK_FALSE(sample(1001, 1100)); // left behind by a phase that is over
+        CHECK_FALSE(sample(1101, 1000));
+        CHECK_FALSE(field.Sample([](VAddr) { return std::optional<u32>{}; }));
+
+        // Each buffer is shown as it was drawn, whatever is drawn meanwhile
+        field.SetDrawn(true);
+        field.NoteTransfer(0x1000);
+        field.SetDrawn(false);
+        CHECK(field.Shown(0x1000));
+        CHECK_FALSE(field.Shown(0x2000));
+        field.NoteTransfer(0x2000);
+        field.SetDrawn(true);
+        CHECK_FALSE(field.Shown(0x2000));
+        field.NoteTransfer(0x2000);
+        CHECK(field.Shown(0x2000));
+
+        field.ForgetBuffers();
+        field.SetDrawn(false);
+        CHECK_FALSE(field.Shown(0x1000));
+        field.Reset();
+        CHECK_FALSE(field.Wanted());
+    }
+
+    SECTION("The field's layout puts the screens in each other's place") {
+        // 16:9 above 4:3, as a layout with both would have them
+        Layout::FramebufferLayout layout{1920, 2160, true, true, {0, 0, 1920, 1080},
+                                         {240, 1080, 1680, 2160}, true};
+        layout.render_3d_mode = Settings::StereoRenderOption::Off;
+        const Layout::FramebufferLayout cropped = Layout::FieldLayout(layout, true);
+        CHECK(cropped.bottom_screen == layout.top_screen);
+        CHECK(cropped.top_screen == layout.bottom_screen);
+        CHECK(std::abs(Layout::FieldWidening(layout) - 4.f / 3.f) < 0.001f);
+
+        // The whole map: 5:3 in the middle of the 4:3 place
+        const Layout::FramebufferLayout whole = Layout::FieldLayout(layout, false);
+        CHECK(whole.top_screen.GetWidth() == 1440);
+        CHECK(whole.top_screen.GetHeight() == 864);
+        CHECK(whole.top_screen.top == 1080 + 108);
+
+        // A display that has one screen gets the other, and touches with it
+        layout.bottom_screen_enabled = false;
+        CHECK_FALSE(layout.IsWithinTouchscreen(960, 540));
+        CHECK(Layout::FieldLayout(layout, true).IsWithinTouchscreen(960, 540));
+        CHECK_FALSE(Layout::FieldLayout(layout, true).top_screen_enabled);
     }
 
     SECTION("Decide preserves bottom screen, full-screen fades, and GPU-texture filters") {

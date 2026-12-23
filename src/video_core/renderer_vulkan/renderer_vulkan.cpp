@@ -11,8 +11,10 @@
 #include "common/logging/log.h"
 #include "common/memory_detect.h"
 #include "common/microprofile.h"
+#include "common/scope_exit.h"
 #include "common/settings.h"
 #include "common/trace_markers.h"
+#include "core/3ds.h"
 #include "core/core.h"
 #include "core/frontend/emu_window.h"
 #include "video_core/gpu.h"
@@ -663,6 +665,7 @@ void RendererVulkan::RenderToWindow(PresentWindow& window, const Layout::Framebu
         clear_color.float32[2] = Settings::values.bg_blue.GetValue();
         clear_color.float32[3] = 1.0f;
 
+        frame->screens_swapped = field_shown;
         DrawScreens(frame, layout, flipped);
         frame_rotation = 0;
         if (direct) {
@@ -1610,9 +1613,25 @@ void RendererVulkan::DrawBottomScreen(const Layout::FramebufferLayout& layout,
     }
 }
 
-void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& layout,
+void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& window_layout,
                                  bool flipped) {
     drawn_frame = frame;
+    // The game's world on the bottom screen: the screens in each other's place
+    const bool crops_map = field_shown && pica.Field().CropsMap() &&
+                           window_layout.render_3d_mode == Settings::StereoRenderOption::Off;
+    const Layout::FramebufferLayout layout =
+        field_shown ? Layout::FieldLayout(window_layout, crops_map) : window_layout;
+    const auto whole_map = screen_infos[0].texcoords;
+    SCOPE_EXIT({ screen_infos[0].texcoords = whole_map; });
+    if (crops_map) {
+        // (The console's pictures lie on their side: across the screen is along the rows)
+        constexpr float SIDE = 0.5f * (1.f - static_cast<float>(Core::kScreenBottomWidth) /
+                                                 static_cast<float>(Core::kScreenTopWidth));
+        auto& coords = screen_infos[0].texcoords;
+        const float cut = (coords.right - coords.left) * SIDE;
+        coords.left += cut;
+        coords.right -= cut;
+    }
     if (settings.bg_color_update_requested.exchange(false)) {
         clear_color.float32[0] = Settings::values.bg_red.GetValue();
         clear_color.float32[1] = Settings::values.bg_green.GetValue();
@@ -1910,6 +1929,17 @@ void RendererVulkan::UpdateWideFactor(const Layout::FramebufferLayout& main_layo
         }
     }
     rasterizer.SetWideFactor(wide_factor);
+    if (pica.Field().Wanted()) {
+        // The game's world goes where the top screen is shown, on either display
+        const bool second_shows_top = !main_layout.top_screen_enabled && secondary_window &&
+                                      secondaryWindowEnabled &&
+                                      secondary_window->GetFramebufferLayout().top_screen_enabled;
+        const f32 widening = Layout::FieldWidening(
+            second_shows_top ? secondary_window->GetFramebufferLayout() : main_layout);
+        rasterizer.SetBottomWideFactor(std::clamp(1.f / widening, 0.5f, 1.5f));
+    }
+    field_shown = pica.IsFieldShown();
+    Frontend::EmuWindow::SetFieldShown(field_shown);
     if (wide_factor != last_wide_factor) {
         last_wide_factor = wide_factor;
         const Layout::FramebufferLayout& where = shown ? *shown : main_layout;

@@ -159,6 +159,22 @@ public:
     [[nodiscard]] bool DrawsWide() const noexcept {
         return wide_screen.DrawsWide();
     }
+    /// For a game with its world on the bottom screen (see field_screen_policy.h)
+    [[nodiscard]] FieldScreenPolicy& Field() noexcept {
+        return wide_screen.Field();
+    }
+    [[nodiscard]] const FieldScreenPolicy& Field() const noexcept {
+        return wide_screen.Field();
+    }
+    void SetBottomWideFactor(f32 factor) noexcept {
+        wide_screen.SetBottomFactor(factor);
+    }
+    /// Whether the picture on the bottom screen now is of the world
+    [[nodiscard]] bool IsFieldShown() const noexcept {
+        const auto& bottom = regs.framebuffer_config[1];
+        return wide_screen.Field().Shown(bottom.active_fb == 0 ? bottom.address_left1
+                                                               : bottom.address_left2);
+    }
     void LoadWidePatch(u64 program_id) {
         wide_screen.LoadPatch(program_id);
     }

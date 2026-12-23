@@ -11,6 +11,7 @@
 #include <limits>
 #include <string_view>
 #include "common/common_types.h"
+#include "video_core/pica/field_screen_policy.h"
 #include "video_core/pica/output_vertex.h"
 #include "video_core/pica/regs_internal.h"
 #include "video_core/pica/shader_setup.h"
@@ -52,7 +53,7 @@ struct DrawBox {
  * Detects the game's perspective projection matrix in vertex-shader float uniforms, preserves
  * proportions of flat HUD draws on the top screen while leaving full-screen fades/filters and
  * bottom-screen draws untouched, and supports per-game overrides from
- * `load/mods/<title id>/widescreen.txt`.
+ * `widescreen.txt` in `load/mods/<title id>/` or in an enabled imported mod.
  *
  * Hot path: `Decide` checks `draws_wide` inline; when disabled or factor == 1.0 it returns
  * immediately. All diagnostic counters compile out in release builds.
@@ -98,9 +99,6 @@ public:
         static constexpr u32 STATS_LOG_EVERY = 16384;
         /// Shape of the bottom screen, and of a scene drawn for it.
         static constexpr f32 BOTTOM_RATIO = 4.f / 3.f;
-        /// Shape a scene on the bottom screen is widened to (`field = bottom`): the 16:9 display
-        /// it is meant to be shown on.
-        static constexpr f32 BOTTOM_WIDE_RATIO = 16.f / 9.f;
     };
 
     void SetFactor(f32 value) noexcept {
@@ -111,9 +109,19 @@ public:
         return scales;
     }
 
-    /// The same for the bottom screen (4:3 -> 16:9 is 3/4); 1 leaves its draws alone.
+    /// The same for the bottom screen while the game's world is on it (FieldScreenPolicy; 4:3 ->
+    /// 16:9 is 3/4): told by a renderer that shows the screens in each other's place. 1 leaves its
+    /// draws alone.
     void SetBottomFactor(f32 value) noexcept {
         bottom_factor.store(value, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] FieldScreenPolicy& Field() noexcept {
+        return field;
+    }
+
+    [[nodiscard]] const FieldScreenPolicy& Field() const noexcept {
+        return field;
     }
 
     void SetScales(WideScales next) noexcept {
@@ -144,6 +152,7 @@ public:
         epoch_seen = 0;
         ratios = {5.f / 3.f, 0.f, 0.f, 0.f};
         bottom_factor.store(1.f, std::memory_order_relaxed);
+        field.Reset();
         scales = {};
         draws_wide = false;
     }
@@ -433,8 +442,12 @@ public:
                                     SmallDrawBoxFn&& small_draw_box,
                                     MultiQuadFlatFn&& is_multi_quad_full_screen_flat = {}) {
         WideScales out;
-        f32 current_factor = factor.load(std::memory_order_relaxed);
-        const f32 current_bottom_factor = bottom_factor.load(std::memory_order_relaxed);
+        // While the game's world is on the bottom screen the two change places: the top screen is
+        // shown in its own shape then
+        const bool field_on = field.Drawn();
+        f32 current_factor = field_on ? 1.f : factor.load(std::memory_order_relaxed);
+        const f32 current_bottom_factor =
+            field_on ? bottom_factor.load(std::memory_order_relaxed) : 1.f;
         draws_wide = (current_factor != 1.f || current_bottom_factor != 1.f) && enabled;
         if (!draws_wide) {
             return out;
@@ -557,6 +570,7 @@ private:
 
     std::atomic<f32> factor{1.f};
     std::atomic<f32> bottom_factor{1.f};
+    FieldScreenPolicy field;
     bool draws_wide{};
     WideScales scales{};
     s8 axis{-1};

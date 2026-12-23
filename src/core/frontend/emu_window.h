@@ -200,6 +200,15 @@ public:
      */
     bool TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y);
 
+    /// Told by the renderer with each image it shows: whether the two screens are in each other's
+    /// place in it (Layout::FieldLayout). Touches go by what is on the displays.
+    static void SetFieldShown(bool shown) {
+        field_shown.store(shown, std::memory_order_relaxed);
+    }
+    static bool IsFieldShown() {
+        return field_shown.load(std::memory_order_relaxed);
+    }
+
     /// Signal that a touch released event has occurred (e.g. mouse click released)
     void TouchReleased();
 
@@ -303,6 +312,9 @@ public:
     Settings::StereoRenderOption get3DMode() const;
 
 protected:
+    /// The layout as it is on the display now
+    Layout::FramebufferLayout ShownLayout() const;
+
     EmuWindow();
     EmuWindow(bool is_secondary);
     virtual ~EmuWindow();
@@ -359,10 +371,13 @@ private:
 
     std::atomic_bool is_visible{true};
 
+    static inline std::atomic_bool field_shown{false};
+
     /**
      * Clip the provided coordinates to be inside the touchscreen area.
      */
-    std::tuple<unsigned, unsigned> ClipToTouchScreen(unsigned new_x, unsigned new_y) const;
+    std::tuple<unsigned, unsigned> ClipToTouchScreen(const Layout::FramebufferLayout& layout,
+                                                     unsigned new_x, unsigned new_y) const;
 
     void UpdateMinimumWindowSize(std::pair<unsigned, unsigned> min_size);
 };

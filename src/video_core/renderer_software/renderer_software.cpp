@@ -4,6 +4,7 @@
 
 #include "common/color.h"
 #include "core/core.h"
+#include "core/frontend/emu_window.h"
 #include "video_core/gpu.h"
 #include "video_core/pica/pica_core.h"
 #include "video_core/renderer_software/renderer_software.h"
@@ -17,6 +18,10 @@ RendererSoftware::RendererSoftware(Core::System& system, Pica::PicaCore& pica_,
 
 RendererSoftware::~RendererSoftware() = default;
 
+bool RendererSoftware::CropsTop() const {
+    return pica.IsFieldShown() && pica.Field().CropsMap();
+}
+
 void RendererSoftware::SwapBuffers() {
     system.perf_stats->StartSwap();
     PrepareRenderTarget();
@@ -25,6 +30,11 @@ void RendererSoftware::SwapBuffers() {
 }
 
 void RendererSoftware::PrepareRenderTarget() {
+    if (pica.Field().Wanted()) {
+        pica.SetBottomWideFactor(
+            1.f / Layout::FieldWidening(render_window.GetFramebufferLayout()));
+    }
+    Frontend::EmuWindow::SetFieldShown(pica.IsFieldShown());
     const auto& regs_lcd = pica.regs_lcd;
     for (u32 i = 0; i < 3; i++) {
         const u32 fb_id = i == 2 ? 1 : 0;

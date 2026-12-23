@@ -1034,6 +1034,11 @@ bool PresentWindow::PresentGenerated(Frame* frame,
             return false;
         }
     }
+    if (frame->screens_swapped != frame_gen_swapped) {
+        // The screens changed places: there is nothing between the image before and this one
+        frame_gen_swapped = frame->screens_swapped;
+        frame_gen->Restart();
+    }
     FrameGenSlot& slot = frame_gen_slots[frame_gen_next++ % frame_gen_slots.size()];
     (void)device.waitForFences(slot.done, VK_TRUE, std::numeric_limits<u64>::max());
     device.resetFences(slot.done);

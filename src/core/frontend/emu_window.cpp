@@ -87,29 +87,36 @@ Settings::StereoRenderOption EmuWindow::get3DMode() const {
     return render_3d_mode;
 }
 
-std::tuple<unsigned, unsigned> EmuWindow::ClipToTouchScreen(unsigned new_x, unsigned new_y) const {
+Layout::FramebufferLayout EmuWindow::ShownLayout() const {
+    return field_shown.load(std::memory_order_relaxed)
+               ? Layout::FieldLayout(framebuffer_layout, false)
+               : framebuffer_layout;
+}
+
+std::tuple<unsigned, unsigned> EmuWindow::ClipToTouchScreen(
+    const Layout::FramebufferLayout& layout, unsigned new_x, unsigned new_y) const {
 
     Settings::StereoRenderOption render_3d_mode = get3DMode();
 
-    if (new_x >= framebuffer_layout.width / 2) {
+    if (new_x >= layout.width / 2) {
         if (render_3d_mode == Settings::StereoRenderOption::SideBySide ||
             render_3d_mode == Settings::StereoRenderOption::SideBySideFull)
-            new_x -= framebuffer_layout.width / 2;
+            new_x -= layout.width / 2;
         else if (render_3d_mode == Settings::StereoRenderOption::CardboardVR)
             new_x -=
-                (framebuffer_layout.width / 2) - (framebuffer_layout.cardboard.user_x_shift * 2);
+                (layout.width / 2) - (layout.cardboard.user_x_shift * 2);
     }
 
     if (render_3d_mode == Settings::StereoRenderOption::SideBySide) {
-        new_x = std::max(new_x, framebuffer_layout.bottom_screen.left / 2);
-        new_x = std::min(new_x, framebuffer_layout.bottom_screen.right / 2 - 1);
+        new_x = std::max(new_x, layout.bottom_screen.left / 2);
+        new_x = std::min(new_x, layout.bottom_screen.right / 2 - 1);
     } else {
-        new_x = std::max(new_x, framebuffer_layout.bottom_screen.left);
-        new_x = std::min(new_x, framebuffer_layout.bottom_screen.right - 1);
+        new_x = std::max(new_x, layout.bottom_screen.left);
+        new_x = std::min(new_x, layout.bottom_screen.right - 1);
     }
 
-    new_y = std::max(new_y, framebuffer_layout.bottom_screen.top);
-    new_y = std::min(new_y, framebuffer_layout.bottom_screen.bottom - 1);
+    new_y = std::max(new_y, layout.bottom_screen.top);
+    new_y = std::min(new_y, layout.bottom_screen.bottom - 1);
 
     return std::make_tuple(new_x, new_y);
 }
@@ -125,38 +132,46 @@ void EmuWindow::CreateTouchState() {
 }
 
 bool EmuWindow::TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y) {
-    if (!framebuffer_layout.IsWithinTouchscreen(framebuffer_x, framebuffer_y))
+    const Layout::FramebufferLayout layout = ShownLayout();
+    if (!layout.IsWithinTouchscreen(framebuffer_x, framebuffer_y))
         return false;
     Settings::StereoRenderOption render_3d_mode = get3DMode();
 
-    if (framebuffer_x >= framebuffer_layout.width / 2) {
+    if (framebuffer_x >= layout.width / 2) {
         if (render_3d_mode == Settings::StereoRenderOption::SideBySide ||
             render_3d_mode == Settings::StereoRenderOption::SideBySideFull)
-            framebuffer_x -= framebuffer_layout.width / 2;
+            framebuffer_x -= layout.width / 2;
         else if (render_3d_mode == Settings::StereoRenderOption::CardboardVR)
             framebuffer_x -=
-                (framebuffer_layout.width / 2) - (framebuffer_layout.cardboard.user_x_shift * 2);
+                (layout.width / 2) - (layout.cardboard.user_x_shift * 2);
     }
 
     std::scoped_lock guard(touch_state->mutex);
 
     if (render_3d_mode == Settings::StereoRenderOption::SideBySide) {
         touch_state->touch_x =
-            static_cast<float>(framebuffer_x - framebuffer_layout.bottom_screen.left / 2) /
-            (framebuffer_layout.bottom_screen.right / 2 -
-             framebuffer_layout.bottom_screen.left / 2);
+            static_cast<float>(framebuffer_x - layout.bottom_screen.left / 2) /
+            (layout.bottom_screen.right / 2 -
+             layout.bottom_screen.left / 2);
     } else {
         touch_state->touch_x =
-            static_cast<float>(framebuffer_x - framebuffer_layout.bottom_screen.left) /
-            (framebuffer_layout.bottom_screen.right - framebuffer_layout.bottom_screen.left);
+            static_cast<float>(framebuffer_x - layout.bottom_screen.left) /
+            (layout.bottom_screen.right - layout.bottom_screen.left);
     }
     touch_state->touch_y =
-        static_cast<float>(framebuffer_y - framebuffer_layout.bottom_screen.top) /
-        (framebuffer_layout.bottom_screen.bottom - framebuffer_layout.bottom_screen.top);
+        static_cast<float>(framebuffer_y - layout.bottom_screen.top) /
+        (layout.bottom_screen.bottom - layout.bottom_screen.top);
 
-    if (!framebuffer_layout.is_rotated) {
+    if (!layout.is_rotated) {
         std::swap(touch_state->touch_x, touch_state->touch_y);
         touch_state->touch_x = 1.f - touch_state->touch_x;
+    }
+    if (field_shown.load(std::memory_order_relaxed)) {
+        // The world goes on past the sides of the screen it was made for: what is there counts as
+        // the edge, the rest is where it is seen
+        touch_state->touch_x = std::clamp(
+            0.5f + (touch_state->touch_x - 0.5f) * Layout::FieldWidening(framebuffer_layout), 0.f,
+            1.f);
     }
 
     if (!touch_state->touch_pressed) {
@@ -181,8 +196,9 @@ void EmuWindow::TouchMoved(unsigned framebuffer_x, unsigned framebuffer_y) {
     if (!touch_state->touch_pressed)
         return;
 
-    if (!framebuffer_layout.IsWithinTouchscreen(framebuffer_x, framebuffer_y))
-        std::tie(framebuffer_x, framebuffer_y) = ClipToTouchScreen(framebuffer_x, framebuffer_y);
+    const Layout::FramebufferLayout layout = ShownLayout();
+    if (!layout.IsWithinTouchscreen(framebuffer_x, framebuffer_y))
+        std::tie(framebuffer_x, framebuffer_y) = ClipToTouchScreen(layout, framebuffer_x, framebuffer_y);
 
     TouchPressed(framebuffer_x, framebuffer_y);
 }

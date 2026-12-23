@@ -69,6 +69,7 @@ add_library(video_core STATIC EXCLUDE_FROM_ALL
     pica/texture_usage_policy.h
     pica/viewport_cover_policy.h
     pica/wide_screen_policy.h
+    pica/field_screen_policy.h
     rasterizer_cache/framebuffer_base.h
     rasterizer_cache/node_pool.h
     rasterizer_cache/pixel_format.cpp

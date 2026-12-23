@@ -45,6 +45,8 @@ struct Frame {
     /// Game frame the image belongs to and when the emulation thread handed it over
     u32 game_frame{};
     std::chrono::steady_clock::time_point submitted{};
+    /// The screens are in each other's place in it (Layout::FieldLayout)
+    bool screens_swapped{};
     /// Identifies the image in what the display reports, zero for none
     u32 present_id{};
     /// When the image should be displayed (steady clock, nanoseconds), zero for at once
@@ -261,6 +263,7 @@ private:
     vk::CommandPool frame_gen_pool{};
     std::array<FrameGenSlot, 3> frame_gen_slots{};
     u32 frame_gen_next{};
+    bool frame_gen_swapped{};
     /// What the display reports of the images it showed, logged every 5 s
     struct FrameGenStats {
         u64 since{};

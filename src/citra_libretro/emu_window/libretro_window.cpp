@@ -110,7 +110,9 @@ void EmuWindow_LibRetro::SwapBuffers() {
 
         auto& system = Core::System::GetInstance();
         const auto& renderer = static_cast<SwRenderer::RendererSoftware&>(system.GPU().Renderer());
-        const auto& layout = GetFramebufferLayout();
+        const bool crops_top = renderer.CropsTop();
+        const auto layout = IsFieldShown() ? Layout::FieldLayout(GetFramebufferLayout(), crops_top)
+                                           : GetFramebufferLayout();
 
         // Blit a single screen from ScreenInfo (column-major RGBA) to the
         // output buffer (row-major XRGB8888), rotating and scaling as needed.
@@ -133,7 +135,10 @@ void EmuWindow_LibRetro::SwapBuffers() {
 
             for (u32 oy = 0; oy < rect_h; oy++) {
                 for (u32 ox = 0; ox < rect_w; ox++) {
-                    const u32 dx = ox * native_w / rect_w;
+                    const u32 cut = crops_top && screen_id != VideoCore::ScreenId::Bottom
+                                        ? (Core::kScreenTopWidth - Core::kScreenBottomWidth) / 2
+                                        : 0;
+                    const u32 dx = cut + ox * (native_w - 2 * cut) / rect_w;
                     const u32 dy = oy * native_h / rect_h;
 
                     const u32 src_off = (dy * info.height + dx) * 4;
@@ -206,7 +211,7 @@ void EmuWindow_LibRetro::PollEvents() {
     // TODO: Poll for right click for motion emu
 
     if (enableEmulatedPointer && tracker) {
-        tracker->Update(width, height, GetFramebufferLayout());
+        tracker->Update(width, height, ShownLayout());
 
         if (tracker->IsPressed()) {
             auto mousePos = tracker->GetPressedPosition();

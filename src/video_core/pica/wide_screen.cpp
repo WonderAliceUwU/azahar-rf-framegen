@@ -14,6 +14,7 @@
 #include <string_view>
 #include "common/file_util.h"
 #include "common/logging/log.h"
+#include "core/file_sys/ncch_container.h"
 #include "video_core/pica/pica_core.h"
 #include "video_core/pica/wide_screen_policy.h"
 #include "video_core/rasterizer_interface.h"
@@ -129,6 +130,9 @@ void WideScreenPolicy::NoteDecision(f32 current_factor, const WideScales& out) {
 #endif
 
 void WideScreenPolicy::ParseConfig(std::string_view text) {
+    bool field_wanted = false;
+    VAddr field_stamp = 0;
+    VAddr field_count = 0;
     std::size_t at = 0;
     while (at < text.size()) {
         std::size_t end = text.find('\n', at);
@@ -151,9 +155,15 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
         } else if (compact == "hud=stretch") {
             keeps_flat_shape = false;
         } else if (compact == "field=bottom") {
-            // Prototype: the draws only. Showing that screen on the 16:9 display, and only while
-            // the game says its overworld is on, is still to be done.
-            SetBottomFactor(Thresholds::BOTTOM_RATIO / Thresholds::BOTTOM_WIDE_RATIO);
+            field_wanted = true;
+        } else if (compact == "field_map=4:3") {
+            field.SetCropsMap(true);
+        } else if (compact.starts_with("field_flag=")) {
+            // (Two addresses: read from the line as it was, the space between them is gone here)
+            const std::string addresses{line.substr(line.find('=') + 1)};
+            char* rest = nullptr;
+            field_stamp = static_cast<VAddr>(std::strtoul(addresses.c_str(), &rest, 16));
+            field_count = static_cast<VAddr>(std::strtoul(rest, nullptr, 16));
         } else if (compact.starts_with("ratio=")) {
             const f32 ratio = std::strtof(compact.c_str() + 6, nullptr);
             for (f32& entry : ratios) {
@@ -164,6 +174,10 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
             }
         }
     }
+    if (field_wanted) {
+        field.Configure(true, field_stamp, field_count);
+        field.SetDrawn(field_stamp == 0);
+    }
 }
 
 void WideScreenPolicy::LoadPatch(u64 program_id) {
@@ -172,6 +186,7 @@ void WideScreenPolicy::LoadPatch(u64 program_id) {
     epoch_seen = 0;
     ratios = {5.f / 3.f, 0.f, 0.f, 0.f};
     SetBottomFactor(1.f);
+    field.Reset();
     // Games whose projection is not in the console's plain 5:3.
     struct KnownGame {
         u64 program_id;
@@ -187,9 +202,7 @@ void WideScreenPolicy::LoadPatch(u64 program_id) {
             ratios[1] = game.ratio;
         }
     }
-    const std::string path =
-        fmt::format("{}mods/{:016X}/widescreen.txt",
-                    FileUtil::GetUserPath(FileUtil::UserPath::LoadDir), program_id);
+    const std::string path = FileSys::ExternalModsFile(program_id, "widescreen.txt");
     std::string text;
     if (FileUtil::ReadFileToString(true, path, text) == 0) {
         return;
@@ -198,6 +211,11 @@ void WideScreenPolicy::LoadPatch(u64 program_id) {
     LOG_INFO(HW_GPU, "{}: the scene is {}, what is drawn flat {}", path,
              enabled ? "drawn for the shape the top screen is shown at" : "left as it is",
              enabled && keeps_flat_shape ? "keeps its proportions" : "is stretched");
+    if (field.Wanted()) {
+        LOG_INFO(HW_GPU, "{}: the world is on the bottom screen, and is shown in the top one's "
+                         "place while it is on",
+                 path);
+    }
 }
 
 WideScales PicaCore::DecideWideScales(bool is_indexed) {

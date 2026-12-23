@@ -417,4 +417,11 @@ private:
  */
 u32 ExternalModsRefresh(u64 program_id);
 
+/**
+ * The path of a file the user's own mods for a title bring (e.g. "widescreen.txt"): of the last
+ * enabled imported mod in load/mods/<TID>/external/<ID>/ that has it, else the one in
+ * load/mods/<TID>/, whether it exists or not.
+ */
+std::string ExternalModsFile(u64 program_id, const std::string& name);
+
 } // namespace FileSys

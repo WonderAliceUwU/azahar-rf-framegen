@@ -68,6 +68,16 @@ struct FramebufferLayout {
     Settings::StereoRenderOption render_3d_mode = Settings::values.render_3d.GetValue();
 };
 
+/// The layout with the two screens in each other's place, for a game whose world is on the bottom
+/// screen (Pica::FieldScreenPolicy): the bottom screen fills the top one's place, whatever its shape
+/// (the world is drawn for it), and the top screen is fitted into the bottom one's in its own shape,
+/// or fills it where `crops_top`. A layout with a stereo mode is left as it is.
+FramebufferLayout FieldLayout(FramebufferLayout layout, bool crops_top);
+
+/// How much wider than the bottom screen's 4:3 the place FieldLayout gives it is (16:9: 4/3); 1 for a
+/// layout it leaves as it is
+float FieldWidening(const FramebufferLayout& layout);
+
 /**
  * Method to create a rotated copy of a framebuffer layout, used to rotate to upright mode
  */
