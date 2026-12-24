@@ -39,9 +39,7 @@ void RendererSoftware::PrepareRenderTarget() {
             1.f / Layout::FieldWidening(render_window.GetFramebufferLayout()));
         pica.SetMatchPanelRatio(Layout::FieldPanelRatio(render_window.GetFramebufferLayout()));
     }
-    const Pica::FieldScene scene = pica.ShownField();
-    Frontend::EmuWindow::SetFieldShown(scene != Pica::FieldScene::None,
-                                       scene == Pica::FieldScene::Match);
+    Frontend::EmuWindow::SetFieldShown(pica.ShownField(), pica.FieldEdges());
     const auto& regs_lcd = pica.regs_lcd;
     for (u32 i = 0; i < 3; i++) {
         const u32 fb_id = i == 2 ? 1 : 0;

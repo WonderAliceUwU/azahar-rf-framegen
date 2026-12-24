@@ -229,6 +229,73 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK_FALSE(field.Wanted());
     }
 
+    SECTION("What belongs to a side of the field goes to that side of the picture") {
+        WideScreenPolicy policy;
+        policy.ParseConfig("field = bottom\nfield_flag = 100 200\nfield_menu = 300\n"
+                           "field_right = 272 0 320 48\nmenu_left = 0 0 150 180\n"
+                           "menu_right = 140 185 320 240 # money\n");
+        const auto sample = [&](u32 world, u32 windows, u32 pointer = 0x400) {
+            return policy.Field().Sample([&](VAddr address) -> std::optional<u32> {
+                return address == 0x100   ? world
+                       : address == 0x300 ? pointer
+                       : address == 0x400 ? windows
+                                          : 1000;
+            });
+        };
+        CHECK(sample(1001, 0) == FieldScene::World);
+        CHECK(sample(1001, 2) == FieldScene::Menu);
+        CHECK(sample(1001, 2, 0) == FieldScene::World);
+        CHECK(sample(0, 2) == FieldScene::None);
+
+        const FieldEdgePolicy& edges = policy.FieldEdges();
+        CHECK(edges.HasAny(FieldScene::World));
+        CHECK_FALSE(edges.HasAny(FieldScene::Match));
+        CHECK_FALSE(edges.HasAny(FieldScene::None));
+        const FieldEdgePolicy::Rect bag{280.f, 2.f, 312.f, 34.f};
+        const FieldEdgePolicy::Rect letter{290.f, 10.f, 300.f, 24.f};
+        const FieldEdgePolicy::Rect order{18.f, 112.f, 146.f, 128.f};
+        const FieldEdgePolicy::Rect frame{146.f, 196.f, 150.f, 200.f};
+        const FieldEdgePolicy::Rect dialog{40.f, 150.f, 280.f, 230.f};
+        CHECK(edges.SideOf(FieldScene::World, bag) == 1);
+        CHECK(edges.SideOf(FieldScene::Menu, bag) == 1);
+        CHECK(edges.SideOf(FieldScene::Match, bag) == 0);
+        CHECK(edges.SideOf(FieldScene::World, letter) == 0);
+        CHECK(edges.SideOf(FieldScene::World, order) == 0);
+        CHECK(edges.SideOf(FieldScene::Menu, order) == -1);
+        CHECK(edges.SideOf(FieldScene::Menu, frame) == 1);
+        CHECK(edges.SideOf(FieldScene::Menu, dialog) == 0);
+
+        // Moved before it is squeezed: the bag's right edge, 8 from the screen's, is 8 from the
+        // picture's, 426.7 wide
+        policy.Field().SetDrawn(FieldScene::World);
+        const DrawBox box{1.f - 34.f / 120.f, 1.f - 2.f / 120.f, 1.f - 312.f / 160.f,
+                          1.f - 280.f / 160.f, 1.f, 1.f, 1.f, 0.f, 0.f};
+        const f32 shift = policy.EdgeShift(box, 0.75f);
+        const f32 seen = -(box.bottom + shift) * 0.75f * (640.f / 3.f);
+        CHECK(std::abs(seen - (640.f / 3.f - 8.f)) < 0.01f);
+        CHECK(policy.EdgeShift(box, 1.f) == 0.f);
+        DrawBox deep = box;
+        deep.min_w = deep.max_w = 5.f;
+        CHECK(policy.EdgeShift(deep, 0.75f) == 0.f);
+
+        // Touches: where it is seen, not where it was, the rest as it is
+        const f32 past = 160.f / 3.f;
+        const auto touch = [&](FieldScene scene, f32 x, f32 y) {
+            return edges.TouchX(scene, x, y, 4.f / 3.f);
+        };
+        CHECK(std::abs(touch(FieldScene::World, 280.f + past, 20.f) - 280.f) < 0.01f);
+        CHECK(touch(FieldScene::World, 300.f, 20.f) == 271.f);
+        CHECK(touch(FieldScene::World, 300.f, 60.f) == 300.f);
+        CHECK(touch(FieldScene::World, 20.f, 60.f) == 20.f);
+        CHECK(std::abs(touch(FieldScene::Menu, 20.f - past, 60.f) - 20.f) < 0.01f);
+        CHECK(touch(FieldScene::Menu, 120.f, 60.f) == 150.f);
+        CHECK(touch(FieldScene::Match, 20.f - past, 60.f) == 20.f - past);
+        CHECK(edges.TouchX(FieldScene::World, 300.f, 20.f, 1.f) == 300.f);
+
+        policy.Reset();
+        CHECK_FALSE(policy.FieldEdges().HasAny(FieldScene::Menu));
+    }
+
     SECTION("The field's layout puts the screens in each other's place") {
         // 16:9 above 4:3, as a layout with both would have them
         Layout::FramebufferLayout layout{1920, 2160, true, true, {0, 0, 1920, 1080},

@@ -17,6 +17,7 @@ HEURISTICS = [
     ("PICA", "ListRepeatPolicy", "src/video_core/pica/list_repeat_policy.h", "src/tests/video_core/pica_policies.cpp"),
     ("PICA", "WideScreenPolicy", "src/video_core/pica/wide_screen_policy.h", "src/tests/video_core/pica_policies.cpp"),
     ("PICA", "MatchLayoutPolicy", "src/video_core/pica/match_layout_policy.h", "src/tests/video_core/pica_policies.cpp"),
+    ("PICA", "FieldEdgePolicy", "src/video_core/pica/field_edge_policy.h", "src/tests/video_core/pica_policies.cpp"),
     ("PICA", "CoverCache", "src/video_core/pica/cover_cache.h", ""),
     ("WorkRules", "TwinPassRule", "src/video_core/work_rules/twin_pass_rule.h", "src/tests/video_core/work_rules.cpp"),
     ("WorkRules", "RepeatedEyeRule", "src/video_core/work_rules/repeated_eye_rule.h", "src/tests/video_core/work_rules.cpp"),

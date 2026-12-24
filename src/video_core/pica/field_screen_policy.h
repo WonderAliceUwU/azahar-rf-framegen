@@ -15,6 +15,7 @@ namespace Pica {
 enum class FieldScene : u8 {
     None,  ///< Each screen in its own place
     World, ///< The game's world is on the bottom screen, a map on the top one
+    Menu,  ///< The same with the game's menu open over the world
     Match, ///< A match is on it, and touches past its sides mean something to the game
 };
 
@@ -31,6 +32,9 @@ enum class FieldScene : u8 {
  * the place it is shown in then, never cropped (MatchLayoutPolicy), and touches are told as far as
  * the picture goes, x below 0 and above 319 included. A patch of the game that writes that stamp
  * has to read them with a sign.
+ *
+ * `field_menu = <pointer>` names a word with the address of the game's count of windows of a menu
+ * open over the world (FieldEdgePolicy), or 0. It is read when a picture is handed over.
  *
  * What a picture was drawn as goes with the picture: the flag is read where the game hands over a
  * command list, the transfer that follows notes it for the buffer it fills, and the displays go by
@@ -59,6 +63,10 @@ public:
         match_count = count_;
     }
 
+    void ConfigureMenu(VAddr pointer) noexcept {
+        menu_pointer = pointer;
+    }
+
     /// `field_map = 4:3`: of the top screen's picture only the middle is shown, which fills the
     /// place of the bottom screen; otherwise all of it, with bars above and below
     void SetCropsMap(bool crops) noexcept {
@@ -66,7 +74,7 @@ public:
     }
 
     [[nodiscard]] bool CropsMap(FieldScene scene) const noexcept {
-        return crops_map && scene == FieldScene::World;
+        return crops_map && (scene == FieldScene::World || scene == FieldScene::Menu);
     }
 
     void Reset() noexcept {
@@ -104,7 +112,13 @@ public:
         if (match_stamp != 0 && is_on(match_stamp, match_count)) {
             return FieldScene::Match;
         }
-        return stamp == 0 || is_on(stamp, count) ? FieldScene::World : FieldScene::None;
+        if (stamp != 0 && !is_on(stamp, count)) {
+            return FieldScene::None;
+        }
+        const std::optional<u32> windows_at =
+            menu_pointer != 0 ? read(menu_pointer) : std::nullopt;
+        const bool has_menu = windows_at && *windows_at != 0 && read(*windows_at).value_or(0) != 0;
+        return has_menu ? FieldScene::Menu : FieldScene::World;
     }
 
     /// For the draws from here on. True when it changed: what was kept of a picture drawn the
@@ -159,6 +173,7 @@ private:
     VAddr count{};
     VAddr match_stamp{};
     VAddr match_count{};
+    VAddr menu_pointer{};
     std::array<Buffer, Thresholds::BUFFERS> buffers{};
     std::size_t next{};
 };

@@ -70,6 +70,7 @@ add_library(video_core STATIC EXCLUDE_FROM_ALL
     pica/viewport_cover_policy.h
     pica/wide_screen_policy.h
     pica/field_screen_policy.h
+    pica/field_edge_policy.h
     pica/match_layout_policy.h
     rasterizer_cache/framebuffer_base.h
     rasterizer_cache/node_pool.h

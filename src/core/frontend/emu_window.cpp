@@ -88,7 +88,7 @@ Settings::StereoRenderOption EmuWindow::get3DMode() const {
 }
 
 Layout::FramebufferLayout EmuWindow::ShownLayout() const {
-    return field_shown.load(std::memory_order_relaxed)
+    return IsFieldShown()
                ? Layout::FieldLayout(framebuffer_layout, false)
                : framebuffer_layout;
 }
@@ -166,12 +166,20 @@ bool EmuWindow::TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y) {
         std::swap(touch_state->touch_x, touch_state->touch_y);
         touch_state->touch_x = 1.f - touch_state->touch_x;
     }
-    if (field_shown.load(std::memory_order_relaxed)) {
+    if (const auto scene = field_scene.load(std::memory_order_relaxed);
+        scene != Pica::FieldScene::None) {
         // The world goes on past the sides of the screen it was made for: what is there counts as
-        // the edge, unless the game knows what to do with it, the rest is where it is seen
-        touch_state->touch_x =
-            0.5f + (touch_state->touch_x - 0.5f) * Layout::FieldWidening(framebuffer_layout);
-        if (!field_touch_whole.load(std::memory_order_relaxed)) {
+        // the edge, unless it is a button the game has elsewhere or, in a match, the game knows
+        // what to do with it; the rest is where it is seen
+        const f32 widening = Layout::FieldWidening(framebuffer_layout);
+        touch_state->touch_x = 0.5f + (touch_state->touch_x - 0.5f) * widening;
+        if (scene != Pica::FieldScene::Match) {
+            using Edges = Pica::FieldEdgePolicy::Thresholds;
+            std::scoped_lock lock{field_edges_mutex};
+            touch_state->touch_x = field_edges.TouchX(scene, touch_state->touch_x * Edges::WIDTH,
+                                                      touch_state->touch_y * Edges::HEIGHT,
+                                                      widening) /
+                                   Edges::WIDTH;
             touch_state->touch_x = std::clamp(touch_state->touch_x, 0.f, 1.f);
         }
     }

@@ -1948,7 +1948,7 @@ void RendererVulkan::UpdateWideFactor(const Layout::FramebufferLayout& main_layo
     }
     shown_scene = pica.ShownField();
     field_shown = shown_scene != Pica::FieldScene::None;
-    Frontend::EmuWindow::SetFieldShown(field_shown, shown_scene == Pica::FieldScene::Match);
+    Frontend::EmuWindow::SetFieldShown(shown_scene, pica.FieldEdges());
     if (wide_factor != last_wide_factor) {
         last_wide_factor = wide_factor;
         const Layout::FramebufferLayout& where = shown ? *shown : main_layout;

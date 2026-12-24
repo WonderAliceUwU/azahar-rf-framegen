@@ -169,6 +169,10 @@ public:
     void SetBottomWideFactor(f32 factor) noexcept {
         wide_screen.SetBottomFactor(factor);
     }
+    /// What goes to the sides of the world on the bottom screen (field_edge_policy.h)
+    [[nodiscard]] const FieldEdgePolicy& FieldEdges() const noexcept {
+        return wide_screen.FieldEdges();
+    }
     /// Shape of the place the top screen's picture has during a match (match_layout_policy.h)
     void SetMatchPanelRatio(f32 ratio) noexcept {
         wide_screen.MatchLayout().SetPlaceRatio(ratio);
@@ -227,7 +231,8 @@ public:
     /// The box around the vertices of the draw about to be carried out, for a draw of two
     /// triangles at the most, whose vertices are shaded here to find out. False where that
     /// cannot be told; a box without area for a draw that is outside of the viewport.
-    bool SmallDrawBox(bool is_indexed, DrawBox& box, bool apply_wide = true);
+    bool SmallDrawBox(bool is_indexed, DrawBox& box, bool apply_wide = true,
+                      u32 most = WideScreenPolicy::Thresholds::MAX_SMALL_DRAW_VERTICES);
 
     /// True when the draw about to be carried out is a multi-quad full-screen flat overlay
     /// (every 6-vertex quad is flat with w == 1 and spans the full viewport, e.g. multi-tap
@@ -270,6 +275,9 @@ private:
     /// Hands over the triangles of a draw shaded here where a match's layout puts them
     /// (match_layout_policy.h): a strip of the bottom screen, or pieces of the top one
     void DrawPlaced(std::vector<OutputVertex>& vertices, bool strip);
+    /// The same for a draw that goes to a side of the world (WideScales::shift)
+    void DrawShifted(std::vector<OutputVertex>& vertices, f32 shift);
+    void AddTriangles(std::span<const OutputVertex> vertices);
     WideScreenPolicy wide_screen;
 
     static constexpr u32 FIRST_VERTEX_REG = 0x200;

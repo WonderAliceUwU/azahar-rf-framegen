@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <utility>
 #include "common/file_util.h"
 #include "common/logging/log.h"
 #include "core/file_sys/ncch_container.h"
@@ -135,12 +136,33 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
     VAddr field_count = 0;
     VAddr match_stamp = 0;
     VAddr match_count = 0;
+    VAddr menu_pointer = 0;
+    VAddr unused = 0;
+    using Edges = FieldEdgePolicy;
+    static constexpr std::array<std::pair<std::string_view, Edges::Area>, Edges::Areas> AREAS{{
+        {"field_left=", Edges::FieldLeft},
+        {"field_right=", Edges::FieldRight},
+        {"menu_left=", Edges::MenuLeft},
+        {"menu_right=", Edges::MenuRight},
+    }};
     // (Two addresses: read from the line as it was, the space between them is gone in `compact`)
     const auto read_flag = [](std::string_view line, VAddr& stamp, VAddr& count) {
         const std::string addresses{line.substr(line.find('=') + 1)};
         char* rest = nullptr;
         stamp = static_cast<VAddr>(std::strtoul(addresses.c_str(), &rest, 16));
         count = static_cast<VAddr>(std::strtoul(rest, nullptr, 16));
+    };
+    // (Four numbers, likewise)
+    const auto read_area = [](std::string_view line) {
+        const std::string numbers{line.substr(line.find('=') + 1)};
+        const char* from = numbers.c_str();
+        std::array<f32, 4> value{};
+        for (f32& number : value) {
+            char* rest = nullptr;
+            number = std::strtof(from, &rest);
+            from = rest;
+        }
+        return Edges::Rect{value[0], value[1], value[2], value[3]};
     };
     std::size_t at = 0;
     while (at < text.size()) {
@@ -171,6 +193,8 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
             read_flag(line, field_stamp, field_count);
         } else if (compact.starts_with("match_flag=")) {
             read_flag(line, match_stamp, match_count);
+        } else if (compact.starts_with("field_menu=")) {
+            read_flag(line, menu_pointer, unused);
         } else if (compact.starts_with("ratio=")) {
             const f32 ratio = std::strtof(compact.c_str() + 6, nullptr);
             for (f32& entry : ratios) {
@@ -180,10 +204,16 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
                 }
             }
         }
+        for (const auto& [name, area] : AREAS) {
+            if (compact.starts_with(name)) {
+                field_edges.Set(area, read_area(line));
+            }
+        }
     }
     if (field_wanted) {
         field.Configure(true, field_stamp, field_count);
         field.ConfigureMatch(match_stamp, match_count);
+        field.ConfigureMenu(menu_pointer);
         field.SetDrawn(field_stamp == 0 ? FieldScene::World : FieldScene::None);
     }
 }
@@ -195,6 +225,7 @@ void WideScreenPolicy::LoadPatch(u64 program_id) {
     ratios = {5.f / 3.f, 0.f, 0.f, 0.f};
     SetBottomFactor(1.f);
     field.Reset();
+    field_edges.Reset();
     match_layout.Reset();
     // Games whose projection is not in the console's plain 5:3.
     struct KnownGame {
@@ -234,19 +265,27 @@ void PicaCore::NoteMatchPiece(bool is_indexed) {
     }
 }
 
+void PicaCore::AddTriangles(std::span<const OutputVertex> vertices) {
+    PrimitiveAssembler assembler{regs.internal.pipeline.triangle_topology};
+    for (const OutputVertex& vertex : vertices) {
+        assembler.SubmitVertex(vertex, [this](const auto& a, const auto& b, const auto& c) {
+            rasterizer->AddTriangle(a, b, c);
+        });
+    }
+}
+
+void PicaCore::DrawShifted(std::vector<OutputVertex>& vertices, f32 shift) {
+    for (OutputVertex& vertex : vertices) {
+        vertex.pos.y = f24::FromFloat32(vertex.pos.y.ToFloat32() + shift);
+    }
+    AddTriangles(vertices);
+}
+
 void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, bool strip) {
     using Topology = PipelineRegs::TriangleTopology;
     // A viewer's x is -y of the vertex, and their y is its x (the pictures lie on their side)
     const auto across = [](const OutputVertex& v) { return -v.pos.y.ToFloat32(); };
     const auto up = [](const OutputVertex& v) { return v.pos.x.ToFloat32(); };
-    const auto triangles_of = [&](std::span<const OutputVertex> part) {
-        PrimitiveAssembler assembler{regs.internal.pipeline.triangle_topology};
-        for (const OutputVertex& vertex : part) {
-            assembler.SubmitVertex(vertex, [this](const auto& a, const auto& b, const auto& c) {
-                rasterizer->AddTriangle(a, b, c);
-            });
-        }
-    };
 
     if (strip) {
         const f32 factor = wide_screen.BottomFactor();
@@ -258,7 +297,7 @@ void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, bool strip) {
         for (OutputVertex& vertex : vertices) {
             vertex.pos.y = f24::FromFloat32(vertex.pos.y.ToFloat32() * factor);
         }
-        triangles_of(vertices);
+        AddTriangles(vertices);
         // What is at its ends goes on to the sides of the screen
         const auto end = [&](f32 at, f32 opposite, f32 from, f32 to) {
             for (std::size_t i = 0; i < whole.size(); ++i) {
@@ -277,7 +316,7 @@ void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, bool strip) {
                 vertex.pos.y = f24::FromFloat32(-(across(whole[i]) == left ? from : to));
                 vertices[i] = vertex;
             }
-            triangles_of(vertices);
+            AddTriangles(vertices);
         };
         if (factor < 1.f) {
             end(left, right, -1.f, left * factor);
@@ -310,11 +349,11 @@ void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, bool strip) {
             vertex.pos.y = f24::FromFloat32(-across(vertex) * place.scale_x);
         }
     }
-    triangles_of(vertices);
+    AddTriangles(vertices);
 }
 
 WideScales PicaCore::DecideWideScales(bool is_indexed) {
-    return wide_screen.Decide(
+    WideScales scales = wide_screen.Decide(
         regs.internal, vs_setup,
         [this]() {
             const auto textures = regs.internal.texturing.GetTextures();
@@ -331,6 +370,13 @@ WideScales PicaCore::DecideWideScales(bool is_indexed) {
         },
         [this, is_indexed](DrawBox& box) { return SmallDrawBox(is_indexed, box, false); },
         [this, is_indexed]() { return IsMultiQuadFullScreenFlat(is_indexed); });
+    if (const u32 most = wide_screen.MaxEdgeVertices(scales); most != 0) {
+        DrawBox box;
+        if (SmallDrawBox(is_indexed, box, false, most)) {
+            scales.shift = wide_screen.EdgeShift(box, scales.flat);
+        }
+    }
+    return scales;
 }
 
 } // namespace Pica

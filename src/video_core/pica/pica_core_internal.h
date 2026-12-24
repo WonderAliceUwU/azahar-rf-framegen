@@ -54,6 +54,7 @@ using namespace DebugUtils;
 
 /// Widens what a vertex shader put out for a wider screen (wide_screen_policy.h)
 inline void WidenShaded(const WideScales& scales, OutputVertex& vertex) noexcept {
+    vertex.pos.y = f24::FromFloat32(vertex.pos.y.ToFloat32() + scales.shift);
     WideScreenPolicy::WidenVertex(scales, vertex);
 }
 

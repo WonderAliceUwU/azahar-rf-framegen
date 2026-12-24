@@ -1574,9 +1574,11 @@ void PicaCore::DrawArrays(bool is_indexed) {
         wide_screen.SetScales(scales);
     }
 
-    // One whose place depends on what it is, in a match's flat pictures: shaded here
+    // One whose place depends on what it is, in a match's flat pictures or over the world: shaded
+    // here
+    const f32 shift = wide_screen.GetScales().shift;
     const bool match_strip = wide_screen.IsMatchStrip();
-    const bool placed = (match_strip || wide_screen.IsMatchPanelDraw(regs.internal)) &&
+    const bool placed = (match_strip || shift != 0.f || wide_screen.IsMatchPanelDraw(regs.internal)) &&
                         regs.internal.pipeline.use_gs == PipelineRegs::UseGS::No &&
                         primitive_assembler.IsEmpty();
 
@@ -1765,7 +1767,11 @@ void PicaCore::DrawArrays(bool is_indexed) {
         if (placed) {
             std::vector<OutputVertex> vertices;
             LoadVertices(is_indexed, &vertices);
-            DrawPlaced(vertices, match_strip);
+            if (shift != 0.f) {
+                DrawShifted(vertices, shift);
+            } else {
+                DrawPlaced(vertices, match_strip);
+            }
         } else {
             LoadVertices(is_indexed);
         }

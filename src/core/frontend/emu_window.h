@@ -6,12 +6,14 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <tuple>
 #include <utility>
 
 #include "common/common_types.h"
 #include "core/3ds.h"
 #include "core/frontend/framebuffer_layout.h"
+#include "video_core/pica/field_edge_policy.h"
 
 namespace Common {
 class DynamicLibrary;
@@ -200,15 +202,16 @@ public:
      */
     bool TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y);
 
-    /// Told by the renderer with each image it shows: whether the two screens are in each other's
-    /// place in it (Layout::FieldLayout). Touches go by what is on the displays.
-    /// `whole`: the game takes touches past the sides of the 4:3 screen, up to the picture's.
-    static void SetFieldShown(bool shown, bool whole) {
-        field_shown.store(shown, std::memory_order_relaxed);
-        field_touch_whole.store(whole, std::memory_order_relaxed);
+    /// Told by the renderer with each image it shows: what it was drawn as, with a scene the two
+    /// screens are in each other's place in it (Layout::FieldLayout), and what is at its sides.
+    /// Touches go by what is on the displays.
+    static void SetFieldShown(Pica::FieldScene scene, const Pica::FieldEdgePolicy& edges) {
+        field_scene.store(scene, std::memory_order_relaxed);
+        std::scoped_lock lock{field_edges_mutex};
+        field_edges = edges;
     }
     static bool IsFieldShown() {
-        return field_shown.load(std::memory_order_relaxed);
+        return field_scene.load(std::memory_order_relaxed) != Pica::FieldScene::None;
     }
 
     /// Signal that a touch released event has occurred (e.g. mouse click released)
@@ -373,8 +376,9 @@ private:
 
     std::atomic_bool is_visible{true};
 
-    static inline std::atomic_bool field_shown{false};
-    static inline std::atomic_bool field_touch_whole{false};
+    static inline std::atomic<Pica::FieldScene> field_scene{Pica::FieldScene::None};
+    static inline std::mutex field_edges_mutex;
+    static inline Pica::FieldEdgePolicy field_edges;
 
     /**
      * Clip the provided coordinates to be inside the touchscreen area.

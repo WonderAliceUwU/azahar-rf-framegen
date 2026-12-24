@@ -176,11 +176,11 @@ float PicaCore::SmallDrawViewportShare(bool is_indexed) {
     return (box.right - box.left) * (box.top - box.bottom) / 4.f;
 }
 
-bool PicaCore::SmallDrawBox(bool is_indexed, DrawBox& box, bool apply_wide) {
+bool PicaCore::SmallDrawBox(bool is_indexed, DrawBox& box, bool apply_wide, u32 most) {
     const auto& pipeline = regs.internal.pipeline;
     const u32 count = pipeline.num_vertices;
     if (pipeline.use_gs != PipelineRegs::UseGS::No || !primitive_assembler.IsEmpty() ||
-        count == 0 || count > 6) {
+        count == 0 || count > most) {
         return false;
     }
 

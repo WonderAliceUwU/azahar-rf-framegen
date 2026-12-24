@@ -11,6 +11,7 @@
 #include <limits>
 #include <string_view>
 #include "common/common_types.h"
+#include "video_core/pica/field_edge_policy.h"
 #include "video_core/pica/field_screen_policy.h"
 #include "video_core/pica/match_layout_policy.h"
 #include "video_core/pica/output_vertex.h"
@@ -31,6 +32,9 @@ struct WideScales {
     /// squeezed axis to exact host pixel boundaries so integer guest quad edges cannot land on
     /// Vulkan half-integer pixel centers (`N + 0.5`) and sample out-of-tile transparent texels.
     bool snap_flat{};
+    /// How far a flat draw is moved along the squeezed axis, before it is squeezed: to a side of
+    /// the picture (FieldEdgePolicy). Host shaders know nothing of it, such a draw is shaded here.
+    f32 shift{};
     bool operator==(const WideScales&) const = default;
 };
 
@@ -129,6 +133,36 @@ public:
         return field;
     }
 
+    /// What is drawn flat over the world and goes to its sides (field_edge_policy.h)
+    [[nodiscard]] const FieldEdgePolicy& FieldEdges() const noexcept {
+        return field_edges;
+    }
+
+    /// Whether the draw just decided on (Decide) may be one of those. Only small ones are, and
+    /// larger ones while the menu is open.
+    [[nodiscard]] u32 MaxEdgeVertices(const WideScales& decided) const noexcept {
+        const FieldScene scene = field.Drawn();
+        if (!axis_is_bottom || !decided.snap_flat || !field_edges.HasAny(scene)) {
+            return 0;
+        }
+        return scene == FieldScene::Menu ? FieldEdgePolicy::Thresholds::MAX_MENU_VERTICES
+                                         : Thresholds::MAX_SMALL_DRAW_VERTICES;
+    }
+
+    /// How far a flat draw of the bottom screen with this box is to be moved (WideScales::shift)
+    [[nodiscard]] f32 EdgeShift(const DrawBox& box, f32 flat) const noexcept {
+        if (!IsFlatBox(box)) {
+            return 0.f;
+        }
+        // (The box is the picture's as it is stored, on its side)
+        constexpr f32 HALF_WIDTH = FieldEdgePolicy::Thresholds::WIDTH / 2.f;
+        constexpr f32 HALF_HEIGHT = FieldEdgePolicy::Thresholds::HEIGHT / 2.f;
+        const s32 side = field_edges.SideOf(
+            field.Drawn(), {HALF_WIDTH * (1.f - box.top), HALF_HEIGHT * (1.f - box.right),
+                            HALF_WIDTH * (1.f - box.bottom), HALF_HEIGHT * (1.f - box.left)});
+        return static_cast<f32>(-side) * (1.f / flat - 1.f);
+    }
+
     /// How the flat pictures of a match are laid out (match_layout_policy.h)
     [[nodiscard]] MatchLayoutPolicy& MatchLayout() noexcept {
         return match_layout;
@@ -178,6 +212,7 @@ public:
         ratios = {5.f / 3.f, 0.f, 0.f, 0.f};
         bottom_factor.store(1.f, std::memory_order_relaxed);
         field.Reset();
+        field_edges.Reset();
         match_layout.Reset();
         match_strip = false;
         scales = {};
@@ -228,6 +263,7 @@ public:
     /// Applies clip-space scaling to a CPU-shaded vertex (mirrors ApplyWide in host shaders).
     static void WidenVertex(const WideScales& scales, OutputVertex& vertex,
                             f32 flat_snap_half_height = 0.f) noexcept {
+        // (`shift` is not looked at: the vertices that come here have it, see PicaCore::DrawArrays)
         if (scales == WideScales{}) {
             return;
         }
@@ -604,6 +640,7 @@ private:
     std::atomic<f32> factor{1.f};
     std::atomic<f32> bottom_factor{1.f};
     FieldScreenPolicy field;
+    FieldEdgePolicy field_edges;
     MatchLayoutPolicy match_layout;
     bool match_strip{};
     bool draws_wide{};
