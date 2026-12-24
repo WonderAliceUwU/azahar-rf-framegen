@@ -13,6 +13,10 @@ show 60 fps games at 120.** Please don't report problems with it to Azahar RF or
   screen refresh at 120 Hz, as the built-in 120 FPS mods do.
 - **16:9 in more games:** the wide top screen also recognises games that join the projection and the camera, such as
   Monster Hunter 3 Ultimate.
+- **Worlds of the bottom screen in 16:9 (branch `wide-field`, work in progress):** a mod can say when the game shows its
+  world or a match on the bottom screen. The emulator then shows it on the wide top screen, with more of it at both sides,
+  puts the map or the scoreboard below, and moves the touches with it. Made for Inazuma Eleven 1 and 2 and only tested with
+  them; a game without such a mod is not changed.
 
 ### Using frame generation
 
