@@ -29,6 +29,7 @@ public:
     struct Thresholds {
         /// The bottom screen, in the pixels the areas are given in.
         static constexpr f32 WIDTH = 320.f;
+        /// Its height, likewise.
         static constexpr f32 HEIGHT = 240.f;
         /// How far past its area a piece may go: what a button sways, and rounding.
         static constexpr f32 MARGIN = 2.f;
@@ -73,12 +74,12 @@ public:
 
     /// The side a flat piece goes to: -1 left, 1 right, 0 none
     [[nodiscard]] s32 SideOf(FieldScene scene, const Rect& piece) const noexcept {
-        constexpr f32 MARGIN = Thresholds::MARGIN;
+        const f32 margin = Thresholds::MARGIN;
         for (std::size_t i = 0; i < Areas; ++i) {
             const Rect& area = areas[i];
-            if (!IsOn(i, scene) || area.IsEmpty() || piece.left < area.left - MARGIN ||
-                piece.right > area.right + MARGIN || piece.top < area.top - MARGIN ||
-                piece.bottom > area.bottom + MARGIN) {
+            if (!IsOn(i, scene) || area.IsEmpty() || piece.left < area.left - margin ||
+                piece.right > area.right + margin || piece.top < area.top - margin ||
+                piece.bottom > area.bottom + margin) {
                 continue;
             }
             const f32 part = i < MenuLeft ? Thresholds::MIN_FIELD_PART : 0.f;
