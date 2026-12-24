@@ -254,6 +254,10 @@ void RasterizerAccelerated::SetBottomWideFactor(f32 factor) {
     pica.SetBottomWideFactor(factor);
 }
 
+void RasterizerAccelerated::SetMatchPanelRatio(f32 ratio) {
+    pica.SetMatchPanelRatio(ratio);
+}
+
 void RasterizerAccelerated::SetWideFactor(f32 factor) {
     pica.SetWideFactor(factor);
 }

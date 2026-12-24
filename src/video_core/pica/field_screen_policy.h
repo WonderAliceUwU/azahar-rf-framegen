@@ -27,9 +27,10 @@ enum class FieldScene : u8 {
  * <count>` names two words of the game's memory (hexadecimal addresses), its count of VBlanks and
  * the count a patch of the game last found the world on at (0: it is off). Without the flag the
  * world is taken to be on all the time. `match_flag = <stamp> <count>` does the same for a match
- * (Inazuma Eleven plays them on the bottom screen too): the top screen's picture is shown whole
- * then, never cropped, and touches are told as far as the picture goes, x below 0 and above 319
- * included. A patch of the game that writes that stamp has to read them with a sign.
+ * (Inazuma Eleven plays them on the bottom screen too): the top screen's picture is laid out for
+ * the place it is shown in then, never cropped (MatchLayoutPolicy), and touches are told as far as
+ * the picture goes, x below 0 and above 319 included. A patch of the game that writes that stamp
+ * has to read them with a sign.
  *
  * What a picture was drawn as goes with the picture: the flag is read where the game hands over a
  * command list, the transfer that follows notes it for the buffer it fills, and the displays go by

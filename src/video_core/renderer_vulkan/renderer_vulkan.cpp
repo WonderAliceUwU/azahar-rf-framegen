@@ -1620,7 +1620,9 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& 
     const bool crops_map = pica.Field().CropsMap(shown_scene) &&
                            window_layout.render_3d_mode == Settings::StereoRenderOption::Off;
     const Layout::FramebufferLayout layout =
-        field_shown ? Layout::FieldLayout(window_layout, crops_map) : window_layout;
+        field_shown ? Layout::FieldLayout(window_layout,
+                                          crops_map || shown_scene == Pica::FieldScene::Match)
+                    : window_layout;
     const auto whole_map = screen_infos[0].texcoords;
     SCOPE_EXIT({ screen_infos[0].texcoords = whole_map; });
     if (crops_map) {
@@ -1937,6 +1939,12 @@ void RendererVulkan::UpdateWideFactor(const Layout::FramebufferLayout& main_layo
         const f32 widening = Layout::FieldWidening(
             second_shows_top ? secondary_window->GetFramebufferLayout() : main_layout);
         rasterizer.SetBottomWideFactor(std::clamp(1.f / widening, 0.5f, 1.5f));
+        // And the top screen's picture where the bottom one is
+        const bool second_shows_bottom =
+            !main_layout.bottom_screen_enabled && secondary_window && secondaryWindowEnabled &&
+            secondary_window->GetFramebufferLayout().bottom_screen_enabled;
+        rasterizer.SetMatchPanelRatio(Layout::FieldPanelRatio(
+            second_shows_bottom ? secondary_window->GetFramebufferLayout() : main_layout));
     }
     shown_scene = pica.ShownField();
     field_shown = shown_scene != Pica::FieldScene::None;

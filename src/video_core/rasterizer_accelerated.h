@@ -32,6 +32,8 @@ public:
     void SetWideFactor(f32 factor);
     /// The same for the bottom screen's picture of the game's world, shown in the top one's place
     void SetBottomWideFactor(f32 factor);
+    /// The shape of the place the top screen's picture has during a match
+    void SetMatchPanelRatio(f32 ratio);
 
 #ifdef ENABLE_FREECAM
     void SetFreeCam(const std::array<f32, 16>& matrix, bool skip_2d) override;

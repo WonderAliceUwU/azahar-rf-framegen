@@ -169,6 +169,10 @@ public:
     void SetBottomWideFactor(f32 factor) noexcept {
         wide_screen.SetBottomFactor(factor);
     }
+    /// Shape of the place the top screen's picture has during a match (match_layout_policy.h)
+    void SetMatchPanelRatio(f32 ratio) noexcept {
+        wide_screen.MatchLayout().SetPlaceRatio(ratio);
+    }
     /// What the picture on the bottom screen now was drawn as
     [[nodiscard]] FieldScene ShownField() const noexcept {
         const auto& bottom = regs.framebuffer_config[1];
@@ -261,6 +265,11 @@ private:
 
     /// The scales for the draw about to be carried out (delegates to wide_screen).
     WideScales DecideWideScales(bool is_indexed);
+    /// Tells the layout of a match's top screen of a draw, whether it is carried out or not
+    void NoteMatchPiece(bool is_indexed);
+    /// Hands over the triangles of a draw shaded here where a match's layout puts them
+    /// (match_layout_policy.h): a strip of the bottom screen, or pieces of the top one
+    void DrawPlaced(std::vector<OutputVertex>& vertices, bool strip);
     WideScreenPolicy wide_screen;
 
     static constexpr u32 FIRST_VERTEX_REG = 0x200;
@@ -300,7 +309,8 @@ private:
     void ForTwinRegisters(bool clears, Func&& func, bool light_vectors = true) const;
     ProgramAnalysis program_analysis;
 
-    void LoadVertices(bool is_indexed);
+    /// With `kept` the vertices go there instead of to the geometry pipeline
+    void LoadVertices(bool is_indexed, std::vector<OutputVertex>* kept = nullptr);
     ShaderEngine& EngineForFewVertices();
 
     /// Geometry cover & texture/colour/depth probes (draw_facts.cpp).

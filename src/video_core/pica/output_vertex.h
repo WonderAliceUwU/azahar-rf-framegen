@@ -18,6 +18,19 @@ struct OutputVertex {
     OutputVertex() = default;
     explicit OutputVertex(const RasterizerRegs& regs, const AttributeBuffer& output);
 
+    /// The vertex `part` of the way from one to the other, along a side without perspective
+    [[nodiscard]] static OutputVertex Mix(const OutputVertex& from, const OutputVertex& to,
+                                          float part) {
+        const f24 t = f24::FromFloat32(part);
+        OutputVertex out = from;
+        out.pos = from.pos + (to.pos - from.pos) * t;
+        out.color = from.color + (to.color - from.color) * t;
+        out.tc0 = from.tc0 + (to.tc0 - from.tc0) * t;
+        out.tc1 = from.tc1 + (to.tc1 - from.tc1) * t;
+        out.tc2 = from.tc2 + (to.tc2 - from.tc2) * t;
+        return out;
+    }
+
     Common::Vec4<f24> pos;
     Common::Vec4<f24> quat;
     Common::Vec4<f24> color;

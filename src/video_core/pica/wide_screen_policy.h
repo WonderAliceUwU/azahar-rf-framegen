@@ -12,6 +12,7 @@
 #include <string_view>
 #include "common/common_types.h"
 #include "video_core/pica/field_screen_policy.h"
+#include "video_core/pica/match_layout_policy.h"
 #include "video_core/pica/output_vertex.h"
 #include "video_core/pica/regs_internal.h"
 #include "video_core/pica/shader_setup.h"
@@ -116,12 +117,36 @@ public:
         bottom_factor.store(value, std::memory_order_relaxed);
     }
 
+    [[nodiscard]] f32 BottomFactor() const noexcept {
+        return bottom_factor.load(std::memory_order_relaxed);
+    }
+
     [[nodiscard]] FieldScreenPolicy& Field() noexcept {
         return field;
     }
 
     [[nodiscard]] const FieldScreenPolicy& Field() const noexcept {
         return field;
+    }
+
+    /// How the flat pictures of a match are laid out (match_layout_policy.h)
+    [[nodiscard]] MatchLayoutPolicy& MatchLayout() noexcept {
+        return match_layout;
+    }
+
+    /// Whether the draw just decided on (Decide) is a strip of a match's screen, from side to side
+    [[nodiscard]] bool IsMatchStrip() const noexcept {
+        return match_strip;
+    }
+
+    /// Whether the draw goes to the top screen of a match, shown in a place of another shape
+    [[nodiscard]] bool IsMatchPanelDraw(const RegsInternal& regs) const noexcept {
+        if (field.Drawn() != FieldScene::Match || !enabled || !match_layout.IsOtherShape()) {
+            return false;
+        }
+        const auto& rasterizer = regs.rasterizer;
+        return f24::FromRaw(rasterizer.viewport_size_x).ToFloat32() == 120.f &&
+               f24::FromRaw(rasterizer.viewport_size_y).ToFloat32() == 200.f;
     }
 
     void SetScales(WideScales next) noexcept {
@@ -153,6 +178,8 @@ public:
         ratios = {5.f / 3.f, 0.f, 0.f, 0.f};
         bottom_factor.store(1.f, std::memory_order_relaxed);
         field.Reset();
+        match_layout.Reset();
+        match_strip = false;
         scales = {};
         draws_wide = false;
     }
@@ -442,6 +469,7 @@ public:
                                     SmallDrawBoxFn&& small_draw_box,
                                     MultiQuadFlatFn&& is_multi_quad_full_screen_flat = {}) {
         WideScales out;
+        match_strip = false;
         // While the game's world is on the bottom screen the two change places: the top screen is
         // shown in its own shape then
         const bool field_on = field.Drawn() != FieldScene::None;
@@ -515,6 +543,11 @@ public:
                         full_screen_flat = true;
                         full_screen_flat_verified = IsFlatBox(box);
                         NoteFullScreenFlat();
+                        // (The box is the picture's as it is stored, on its side)
+                        match_strip = field.Drawn() == FieldScene::Match && IsFlatBox(box) &&
+                                      regs.texturing.main_config.texture0_enable &&
+                                      MatchLayoutPolicy::SplitsStrip(
+                                          {-box.top, -box.bottom, box.left, box.right});
                     }
                     if (need_perspective_check && IsFullScreenPerspectiveOverlay(regs, box)) {
                         out.x = 1.f;
@@ -571,6 +604,8 @@ private:
     std::atomic<f32> factor{1.f};
     std::atomic<f32> bottom_factor{1.f};
     FieldScreenPolicy field;
+    MatchLayoutPolicy match_layout;
+    bool match_strip{};
     bool draws_wide{};
     WideScales scales{};
     s8 axis{-1};

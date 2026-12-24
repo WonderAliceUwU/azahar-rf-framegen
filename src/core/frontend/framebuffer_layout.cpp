@@ -708,7 +708,7 @@ FramebufferLayout GetCardboardSettings(const FramebufferLayout& layout) {
     return new_layout;
 }
 
-FramebufferLayout FieldLayout(FramebufferLayout layout, bool crops_top) {
+FramebufferLayout FieldLayout(FramebufferLayout layout, bool fills) {
     if (layout.render_3d_mode != Settings::StereoRenderOption::Off) {
         return layout;
     }
@@ -719,7 +719,7 @@ FramebufferLayout FieldLayout(FramebufferLayout layout, bool crops_top) {
     layout.additional_screen_enabled = false;
     layout.bottom_screen = wide_place;
     layout.top_screen = small_place;
-    if (!crops_top) {
+    if (!fills) {
         const auto fitted =
             MaxRectangle(small_place, layout.is_rotated ? TOP_SCREEN_ASPECT_RATIO
                                                         : 1.f / TOP_SCREEN_ASPECT_RATIO);
@@ -738,6 +738,15 @@ float FieldWidening(const FramebufferLayout& layout) {
         return 1.f;
     }
     return (layout.is_rotated ? width / height : height / width) * BOT_SCREEN_ASPECT_RATIO;
+}
+
+float FieldPanelRatio(const FramebufferLayout& layout) {
+    const float width = static_cast<float>(layout.bottom_screen.GetWidth());
+    const float height = static_cast<float>(layout.bottom_screen.GetHeight());
+    if (layout.render_3d_mode != Settings::StereoRenderOption::Off || width < 1.f || height < 1.f) {
+        return 1.f / TOP_SCREEN_ASPECT_RATIO;
+    }
+    return layout.is_rotated ? width / height : height / width;
 }
 
 FramebufferLayout reverseLayout(FramebufferLayout layout) {

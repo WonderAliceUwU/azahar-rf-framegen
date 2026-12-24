@@ -111,7 +111,8 @@ void EmuWindow_LibRetro::SwapBuffers() {
         auto& system = Core::System::GetInstance();
         const auto& renderer = static_cast<SwRenderer::RendererSoftware&>(system.GPU().Renderer());
         const bool crops_top = renderer.CropsTop();
-        const auto layout = IsFieldShown() ? Layout::FieldLayout(GetFramebufferLayout(), crops_top)
+        const bool fills = crops_top || renderer.IsMatchShown();
+        const auto layout = IsFieldShown() ? Layout::FieldLayout(GetFramebufferLayout(), fills)
                                            : GetFramebufferLayout();
 
         // Blit a single screen from ScreenInfo (column-major RGBA) to the

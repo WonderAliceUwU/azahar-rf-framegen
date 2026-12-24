@@ -40,6 +40,7 @@ DEFAULT_PATHS = [
     "src/video_core/pica/texture_usage_policy.h",
     "src/video_core/pica/viewport_cover_policy.h",
     "src/video_core/pica/wide_screen_policy.h",
+    "src/video_core/pica/match_layout_policy.h",
     "src/video_core/pica/program_analysis.h",
     "src/video_core/pica/list_handover.h",
     "src/video_core/renderer_vulkan/vk_depth_first_policy.h",

@@ -245,11 +245,102 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(whole.top_screen.GetHeight() == 864);
         CHECK(whole.top_screen.top == 1080 + 108);
 
+        // What a match's panel is drawn for: that place, whatever its shape
+        CHECK(std::abs(Layout::FieldPanelRatio(layout) - 4.f / 3.f) < 0.001f);
+        layout.bottom_screen = {0, 1080, 1920, 2160};
+        CHECK(std::abs(Layout::FieldPanelRatio(layout) - 16.f / 9.f) < 0.001f);
+        layout.bottom_screen = {240, 1080, 1680, 2160};
+
         // A display that has one screen gets the other, and touches with it
         layout.bottom_screen_enabled = false;
         CHECK_FALSE(layout.IsWithinTouchscreen(960, 540));
         CHECK(Layout::FieldLayout(layout, true).IsWithinTouchscreen(960, 540));
         CHECK_FALSE(Layout::FieldLayout(layout, true).top_screen_enabled);
+    }
+
+    SECTION("A match's strip from side to side is told from a fade, in a match only") {
+        WideScreenPolicy policy;
+        RegsInternal regs{};
+        ShaderSetup vs_setup{};
+        regs.rasterizer.viewport_size_x.Assign(ToF24Raw(120.f));
+        regs.rasterizer.viewport_size_y.Assign(ToF24Raw(160.f));
+        regs.texturing.main_config.texture0_enable.Assign(1);
+        regs.pipeline.num_vertices = 4;
+        policy.ParseConfig("field = bottom\nfield_flag = 100 200\nmatch_flag = 300 200\n");
+        policy.SetBottomFactor(0.75f);
+        // (On its side, as it is stored: left to right is up)
+        const DrawBox strip{0.667f, 1.f, -1.f, 1.f, 1.f, 1.f, 1.f, 0.f, 0.f};
+        const DrawBox fade{-1.f, 1.f, -1.f, 1.f, 1.f, 1.f, 1.f, 0.f, 0.f};
+        const auto is_strip = [&](FieldScene scene, const DrawBox& what) {
+            policy.Field().SetDrawn(scene);
+            const WideScales scales = policy.Decide(
+                regs, vs_setup, [] { return false; },
+                [&](DrawBox& box) {
+                    box = what;
+                    return true;
+                });
+            CHECK((scene == FieldScene::None || scales.flat == 1.f));
+            return policy.IsMatchStrip();
+        };
+        CHECK(is_strip(FieldScene::Match, strip));
+        CHECK_FALSE(is_strip(FieldScene::Match, fade));
+        CHECK_FALSE(is_strip(FieldScene::World, strip));
+        CHECK_FALSE(is_strip(FieldScene::None, strip));
+
+        // The top screen's draws are laid out anew in a match, for a place of another shape
+        regs.rasterizer.viewport_size_y.Assign(ToF24Raw(200.f));
+        policy.Field().SetDrawn(FieldScene::Match);
+        CHECK_FALSE(policy.IsMatchPanelDraw(regs));
+        policy.MatchLayout().SetPlaceRatio(4.f / 3.f);
+        CHECK(policy.IsMatchPanelDraw(regs));
+        policy.Field().SetDrawn(FieldScene::World);
+        CHECK_FALSE(policy.IsMatchPanelDraw(regs));
+        regs.rasterizer.viewport_size_y.Assign(ToF24Raw(160.f));
+        policy.Field().SetDrawn(FieldScene::Match);
+        CHECK_FALSE(policy.IsMatchPanelDraw(regs));
+    }
+
+    SECTION("A match's panel is laid out for the shape of its place") {
+        using Box = MatchLayoutPolicy::Box;
+        using Placement = MatchLayoutPolicy::Placement;
+        MatchLayoutPolicy layout;
+        CHECK_FALSE(layout.IsOtherShape());
+        layout.SetPlaceRatio(4.f / 3.f);
+        CHECK(layout.IsOtherShape());
+        const auto near = [](f32 a, f32 b) { return std::abs(a - b) < 1e-5f; };
+
+        // The backdrop fills the place; a piece keeps its shape about the middle
+        CHECK(layout.Place(Box{-1.f, 1.f, -1.f, 1.05f}) == Placement{});
+        const Placement face = layout.Place(Box{0.57f, 0.89f, 0.342f, 0.875f});
+        CHECK(face.scale_x == 1.f);
+        CHECK(near(face.scale_y, 0.8f));
+        CHECK(face.offset_y == 0.f);
+        // One waiting past an edge stays out of view
+        CHECK(layout.Place(Box{-0.1f, 0.1f, 1.f, 1.2f}) == Placement{});
+
+        // The scoreboard's frame takes what is on it along to the edge, and nothing else
+        const Box digit{-0.3f, -0.25f, 0.808f, 0.975f};
+        CHECK(layout.Place(digit).offset_y == 0.f);
+        layout.NotePiece(Box{0.06f, 0.89f, 0.667f, 1.f}); // (off the middle)
+        layout.NotePiece(Box{-0.3f, 0.3f, 0.3f, 1.f});    // (too far down)
+        CHECK(layout.Place(digit).offset_y == 0.f);
+        const Box frame{-0.4f, 0.4f, 0.75f, 1.f};
+        layout.NotePiece(frame);
+        CHECK(near(layout.Place(frame).offset_y, 0.2f));
+        CHECK(near(layout.Place(digit).offset_y, 0.2f));
+        CHECK(layout.Place(Box{0.57f, 0.89f, 0.8f, 0.9f}).offset_y == 0.f);
+        CHECK(layout.Place(Box{-0.1f, 0.1f, 0.6f, 0.9f}).offset_y == 0.f);
+        layout.EndPicture();
+        CHECK(layout.Place(digit).offset_y == 0.f);
+
+        // A wider place: the same across, and what goes from side to side still does
+        layout.SetPlaceRatio(16.f / 9.f);
+        CHECK(near(layout.Place(digit).scale_x, 15.f / 16.f));
+        CHECK(layout.Place(digit).scale_y == 1.f);
+        CHECK(layout.Place(Box{-1.f, 1.f, 0.f, 0.2f}) == Placement{});
+
+        layout.Reset();
+        CHECK_FALSE(layout.IsOtherShape());
     }
 
     SECTION("Decide preserves bottom screen, full-screen fades, and GPU-texture filters") {

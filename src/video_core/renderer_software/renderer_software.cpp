@@ -22,6 +22,10 @@ bool RendererSoftware::CropsTop() const {
     return pica.Field().CropsMap(pica.ShownField());
 }
 
+bool RendererSoftware::IsMatchShown() const {
+    return pica.ShownField() == Pica::FieldScene::Match;
+}
+
 void RendererSoftware::SwapBuffers() {
     system.perf_stats->StartSwap();
     PrepareRenderTarget();
@@ -33,6 +37,7 @@ void RendererSoftware::PrepareRenderTarget() {
     if (pica.Field().Wanted()) {
         pica.SetBottomWideFactor(
             1.f / Layout::FieldWidening(render_window.GetFramebufferLayout()));
+        pica.SetMatchPanelRatio(Layout::FieldPanelRatio(render_window.GetFramebufferLayout()));
     }
     const Pica::FieldScene scene = pica.ShownField();
     Frontend::EmuWindow::SetFieldShown(scene != Pica::FieldScene::None,

@@ -195,6 +195,7 @@ void WideScreenPolicy::LoadPatch(u64 program_id) {
     ratios = {5.f / 3.f, 0.f, 0.f, 0.f};
     SetBottomFactor(1.f);
     field.Reset();
+    match_layout.Reset();
     // Games whose projection is not in the console's plain 5:3.
     struct KnownGame {
         u64 program_id;
@@ -224,6 +225,92 @@ void WideScreenPolicy::LoadPatch(u64 program_id) {
                          "place while it is on",
                  path);
     }
+}
+
+void PicaCore::NoteMatchPiece(bool is_indexed) {
+    DrawBox box;
+    if (wide_screen.IsMatchPanelDraw(regs.internal) && SmallDrawBox(is_indexed, box, false)) {
+        wide_screen.MatchLayout().NotePiece({-box.top, -box.bottom, box.left, box.right});
+    }
+}
+
+void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, bool strip) {
+    using Topology = PipelineRegs::TriangleTopology;
+    // A viewer's x is -y of the vertex, and their y is its x (the pictures lie on their side)
+    const auto across = [](const OutputVertex& v) { return -v.pos.y.ToFloat32(); };
+    const auto up = [](const OutputVertex& v) { return v.pos.x.ToFloat32(); };
+    const auto triangles_of = [&](std::span<const OutputVertex> part) {
+        PrimitiveAssembler assembler{regs.internal.pipeline.triangle_topology};
+        for (const OutputVertex& vertex : part) {
+            assembler.SubmitVertex(vertex, [this](const auto& a, const auto& b, const auto& c) {
+                rasterizer->AddTriangle(a, b, c);
+            });
+        }
+    };
+
+    if (strip) {
+        const f32 factor = wide_screen.BottomFactor();
+        const auto [low, high] = std::ranges::minmax_element(
+            vertices, [&](const auto& a, const auto& b) { return across(a) < across(b); });
+        const f32 left = across(*low);
+        const f32 right = across(*high);
+        const std::vector<OutputVertex> whole = vertices;
+        for (OutputVertex& vertex : vertices) {
+            vertex.pos.y = f24::FromFloat32(vertex.pos.y.ToFloat32() * factor);
+        }
+        triangles_of(vertices);
+        // What is at its ends goes on to the sides of the screen
+        const auto end = [&](f32 at, f32 opposite, f32 from, f32 to) {
+            for (std::size_t i = 0; i < whole.size(); ++i) {
+                OutputVertex vertex = whole[i];
+                const bool here = across(vertex) == at;
+                // (The corner across from this one, at the same height)
+                const auto other = std::ranges::find_if(whole, [&](const OutputVertex& v) {
+                    return across(v) == (here ? opposite : at) && up(v) == up(vertex);
+                });
+                if (other == whole.end()) {
+                    return;
+                }
+                constexpr f32 IN = MatchLayoutPolicy::Thresholds::STRIP_END;
+                vertex = OutputVertex::Mix(here ? vertex : *other, here ? *other : vertex, IN);
+                vertex.pos = whole[i].pos;
+                vertex.pos.y = f24::FromFloat32(-(across(whole[i]) == left ? from : to));
+                vertices[i] = vertex;
+            }
+            triangles_of(vertices);
+        };
+        if (factor < 1.f) {
+            end(left, right, -1.f, left * factor);
+            end(right, left, right * factor, 1.f);
+        }
+        return;
+    }
+
+    // A quad at a time where there are several (the letters of the names are one draw)
+    const Topology topology = regs.internal.pipeline.triangle_topology;
+    const bool lists = topology == Topology::List || topology == Topology::Shader;
+    constexpr std::size_t QUAD = 6;
+    const std::size_t each =
+        lists && vertices.size() % QUAD == 0 ? QUAD : std::max<std::size_t>(vertices.size(), 1);
+    for (std::size_t at = 0; at < vertices.size(); at += each) {
+        const std::span<OutputVertex> piece{vertices.data() + at, each};
+        constexpr f32 FAR = std::numeric_limits<f32>::max();
+        MatchLayoutPolicy::Box box{FAR, -FAR, FAR, -FAR};
+        for (const OutputVertex& vertex : piece) {
+            const f32 w = std::max(vertex.pos.w.ToFloat32(), 1e-6f);
+            box.left = std::min(box.left, across(vertex) / w);
+            box.right = std::max(box.right, across(vertex) / w);
+            box.bottom = std::min(box.bottom, up(vertex) / w);
+            box.top = std::max(box.top, up(vertex) / w);
+        }
+        const auto place = wide_screen.MatchLayout().Place(box);
+        for (OutputVertex& vertex : piece) {
+            const f32 w = vertex.pos.w.ToFloat32();
+            vertex.pos.x = f24::FromFloat32(up(vertex) * place.scale_y + place.offset_y * w);
+            vertex.pos.y = f24::FromFloat32(-across(vertex) * place.scale_x);
+        }
+    }
+    triangles_of(vertices);
 }
 
 WideScales PicaCore::DecideWideScales(bool is_indexed) {

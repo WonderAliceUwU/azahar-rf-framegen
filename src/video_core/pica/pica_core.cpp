@@ -1556,6 +1556,9 @@ void PicaCore::DrawArrays(bool is_indexed) {
         MeasureDrawSite(cmd_list.addr, cmd_list.current_index, regs.internal.reg_array);
     }
 
+    // (Before the draw may be left out: later ones go by it)
+    NoteMatchPiece(is_indexed);
+
     // In a list that is followed for repeating: keyed, and nothing more where it is checked
     if (list_repeat->record != nullptr) {
         Facts repeat_facts{*this, is_indexed, false};
@@ -1570,6 +1573,12 @@ void PicaCore::DrawArrays(bool is_indexed) {
         FlushSoftwareBatch();
         wide_screen.SetScales(scales);
     }
+
+    // One whose place depends on what it is, in a match's flat pictures: shaded here
+    const bool match_strip = wide_screen.IsMatchStrip();
+    const bool placed = (match_strip || wide_screen.IsMatchPanelDraw(regs.internal)) &&
+                        regs.internal.pipeline.use_gs == PipelineRegs::UseGS::No &&
+                        primitive_assembler.IsEmpty();
 
     // A draw that need not be made is left out: one whose result nobody sees, one that only
     // makes over again what is there (VideoCore::WorkRules). The registers were written as
@@ -1617,7 +1626,11 @@ void PicaCore::DrawArrays(bool is_indexed) {
     }
 #endif
 
-    const bool accelerate_draw = [this] {
+    const bool accelerate_draw = [this, placed] {
+        if (placed) {
+            return false;
+        }
+
         // Geometry shaders cannot be accelerated due to register preservation.
         if (regs.internal.pipeline.use_gs == PipelineRegs::UseGS::Yes) {
             return false;
@@ -1749,7 +1762,13 @@ void PicaCore::DrawArrays(bool is_indexed) {
     // We cannot accelerate the draw, so load and execute the vertex shader for each vertex.
     {
         CITRA_TRACE_SCOPE_DETAIL("PICA::SoftwareVertexShading");
-        LoadVertices(is_indexed);
+        if (placed) {
+            std::vector<OutputVertex> vertices;
+            LoadVertices(is_indexed, &vertices);
+            DrawPlaced(vertices, match_strip);
+        } else {
+            LoadVertices(is_indexed);
+        }
     }
 
     // The triangles are with the rasterizer. Draws like this one come in runs (sprites, a
@@ -1777,7 +1796,7 @@ void PicaCore::DrawArrays(bool is_indexed) {
     }
 }
 
-void PicaCore::LoadVertices(bool is_indexed) {
+void PicaCore::LoadVertices(bool is_indexed, std::vector<OutputVertex>* kept) {
     // Read and validate vertex information from the loaders
     const auto& pipeline = regs.internal.pipeline;
     const PAddr base_address = pipeline.vertex_attributes.GetPhysicalBaseAddress();
@@ -1893,6 +1912,11 @@ void PicaCore::LoadVertices(bool is_indexed) {
                 vertex_cache_ids[vertex_cache_pos] = vertex;
                 vertex_cache_pos = (vertex_cache_pos + 1) % VERTEX_CACHE_SIZE;
             }
+        }
+
+        if (kept != nullptr) {
+            kept->emplace_back(regs.internal.rasterizer, vs_output);
+            continue;
         }
 
         // Send to geometry pipeline

@@ -37,6 +37,8 @@ public:
 
     /// Whether only the middle of the top screen's picture is to be shown now
     [[nodiscard]] bool CropsTop() const;
+    /// Whether the pictures shown are a match's: the top one is drawn for the place it is shown in
+    [[nodiscard]] bool IsMatchShown() const;
     void TryPresent(int timeout_ms, bool is_secondary) override {}
 
 private:
