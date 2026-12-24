@@ -1617,7 +1617,7 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& 
                                  bool flipped) {
     drawn_frame = frame;
     // The game's world on the bottom screen: the screens in each other's place
-    const bool crops_map = field_shown && pica.Field().CropsMap() &&
+    const bool crops_map = pica.Field().CropsMap(shown_scene) &&
                            window_layout.render_3d_mode == Settings::StereoRenderOption::Off;
     const Layout::FramebufferLayout layout =
         field_shown ? Layout::FieldLayout(window_layout, crops_map) : window_layout;
@@ -1938,8 +1938,9 @@ void RendererVulkan::UpdateWideFactor(const Layout::FramebufferLayout& main_layo
             second_shows_top ? secondary_window->GetFramebufferLayout() : main_layout);
         rasterizer.SetBottomWideFactor(std::clamp(1.f / widening, 0.5f, 1.5f));
     }
-    field_shown = pica.IsFieldShown();
-    Frontend::EmuWindow::SetFieldShown(field_shown);
+    shown_scene = pica.ShownField();
+    field_shown = shown_scene != Pica::FieldScene::None;
+    Frontend::EmuWindow::SetFieldShown(field_shown, shown_scene == Pica::FieldScene::Match);
     if (wide_factor != last_wide_factor) {
         last_wide_factor = wide_factor;
         const Layout::FramebufferLayout& where = shown ? *shown : main_layout;

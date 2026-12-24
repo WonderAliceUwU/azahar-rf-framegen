@@ -147,16 +147,20 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(decide(160.f) == WideScales{});
         CHECK_FALSE(policy.DrawsWide());
 
-        policy.ParseConfig("field = bottom\nfield_flag = 0042FA0C 002B3AFC\nfield_map = 4:3\n");
+        policy.ParseConfig("field = bottom\nfield_flag = 0042FA0C 002B3AFC\nfield_map = 4:3\n"
+                           "match_flag = 0042F7AC 002B3AFC\n");
+        CHECK(policy.Field().Sample([](VAddr address) -> std::optional<u32> {
+            return address == 0x0042F7AC ? 7 : address == 0x002B3AFC ? 6 : 0;
+        }) == FieldScene::Match);
         CHECK(policy.Field().Wanted());
-        CHECK(policy.Field().CropsMap());
+        CHECK(policy.Field().CropsMap(FieldScene::World));
         policy.SetBottomFactor(0.75f);
         // The world is not on: everything is as in any game
         CHECK(decide(160.f) == WideScales{});
         CHECK_FALSE(policy.DrawsWide());
 
-        CHECK(policy.Field().SetDrawn(true));
-        CHECK_FALSE(policy.Field().SetDrawn(true));
+        CHECK(policy.Field().SetDrawn(FieldScene::World));
+        CHECK_FALSE(policy.Field().SetDrawn(FieldScene::World));
         const WideScales scales = decide(160.f);
         CHECK(policy.DrawsWide());
         CHECK(scales.x == 1.f);
@@ -175,7 +179,7 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
 
     SECTION("The field policy goes by the game's stamp and by the buffer that is shown") {
         FieldScreenPolicy field;
-        CHECK_FALSE(field.Sample([](VAddr) { return std::optional<u32>{1}; }));
+        CHECK(field.Sample([](VAddr) { return std::optional<u32>{1}; }) == FieldScene::None);
 
         field.Configure(true, 0x100, 0x200);
         const auto sample = [&](u32 stamp, u32 count) {
@@ -183,28 +187,44 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
                 return address == 0x100 ? stamp : count;
             });
         };
-        CHECK(sample(1001, 1000));
-        CHECK(sample(1001, 1004));
-        CHECK_FALSE(sample(0, 3));      // off: another screen of the game
-        CHECK_FALSE(sample(1001, 1100)); // left behind by a phase that is over
-        CHECK_FALSE(sample(1101, 1000));
-        CHECK_FALSE(field.Sample([](VAddr) { return std::optional<u32>{}; }));
+        CHECK(sample(1001, 1000) == FieldScene::World);
+        CHECK(sample(1001, 1004) == FieldScene::World);
+        CHECK(sample(0, 3) == FieldScene::None);      // off: another screen of the game
+        CHECK(sample(1001, 1100) == FieldScene::None); // left behind by a phase that is over
+        CHECK(sample(1101, 1000) == FieldScene::None);
+        CHECK(field.Sample([](VAddr) { return std::optional<u32>{}; }) == FieldScene::None);
 
         // Each buffer is shown as it was drawn, whatever is drawn meanwhile
-        field.SetDrawn(true);
+        field.SetDrawn(FieldScene::World);
         field.NoteTransfer(0x1000);
-        field.SetDrawn(false);
-        CHECK(field.Shown(0x1000));
-        CHECK_FALSE(field.Shown(0x2000));
+        field.SetDrawn(FieldScene::None);
+        CHECK(field.Shown(0x1000) == FieldScene::World);
+        CHECK(field.Shown(0x2000) == FieldScene::None);
         field.NoteTransfer(0x2000);
-        field.SetDrawn(true);
-        CHECK_FALSE(field.Shown(0x2000));
+        field.SetDrawn(FieldScene::World);
+        CHECK(field.Shown(0x2000) == FieldScene::None);
         field.NoteTransfer(0x2000);
-        CHECK(field.Shown(0x2000));
+        CHECK(field.Shown(0x2000) == FieldScene::World);
+
+        // A match has a stamp of its own; its top screen is never cropped
+        field.SetCropsMap(true);
+        field.ConfigureMatch(0x300, 0x200);
+        const auto both = [&](u32 world, u32 match) {
+            return field.Sample([&](VAddr address) -> std::optional<u32> {
+                return address == 0x100 ? world : address == 0x300 ? match : 1000;
+            });
+        };
+        CHECK(both(0, 1001) == FieldScene::Match);
+        CHECK(both(900, 1001) == FieldScene::Match);
+        CHECK(both(1001, 900) == FieldScene::World);
+        CHECK(both(900, 0) == FieldScene::None);
+        CHECK(field.CropsMap(FieldScene::World));
+        CHECK_FALSE(field.CropsMap(FieldScene::Match));
+        CHECK_FALSE(field.CropsMap(FieldScene::None));
 
         field.ForgetBuffers();
-        field.SetDrawn(false);
-        CHECK_FALSE(field.Shown(0x1000));
+        field.SetDrawn(FieldScene::None);
+        CHECK(field.Shown(0x1000) == FieldScene::None);
         field.Reset();
         CHECK_FALSE(field.Wanted());
     }

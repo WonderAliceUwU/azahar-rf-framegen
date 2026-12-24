@@ -168,10 +168,12 @@ bool EmuWindow::TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y) {
     }
     if (field_shown.load(std::memory_order_relaxed)) {
         // The world goes on past the sides of the screen it was made for: what is there counts as
-        // the edge, the rest is where it is seen
-        touch_state->touch_x = std::clamp(
-            0.5f + (touch_state->touch_x - 0.5f) * Layout::FieldWidening(framebuffer_layout), 0.f,
-            1.f);
+        // the edge, unless the game knows what to do with it, the rest is where it is seen
+        touch_state->touch_x =
+            0.5f + (touch_state->touch_x - 0.5f) * Layout::FieldWidening(framebuffer_layout);
+        if (!field_touch_whole.load(std::memory_order_relaxed)) {
+            touch_state->touch_x = std::clamp(touch_state->touch_x, 0.f, 1.f);
+        }
     }
 
     if (!touch_state->touch_pressed) {

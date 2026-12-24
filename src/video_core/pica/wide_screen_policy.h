@@ -444,7 +444,7 @@ public:
         WideScales out;
         // While the game's world is on the bottom screen the two change places: the top screen is
         // shown in its own shape then
-        const bool field_on = field.Drawn();
+        const bool field_on = field.Drawn() != FieldScene::None;
         f32 current_factor = field_on ? 1.f : factor.load(std::memory_order_relaxed);
         const f32 current_bottom_factor =
             field_on ? bottom_factor.load(std::memory_order_relaxed) : 1.f;

@@ -169,8 +169,8 @@ public:
     void SetBottomWideFactor(f32 factor) noexcept {
         wide_screen.SetBottomFactor(factor);
     }
-    /// Whether the picture on the bottom screen now is of the world
-    [[nodiscard]] bool IsFieldShown() const noexcept {
+    /// What the picture on the bottom screen now was drawn as
+    [[nodiscard]] FieldScene ShownField() const noexcept {
         const auto& bottom = regs.framebuffer_config[1];
         return wide_screen.Field().Shown(bottom.active_fb == 0 ? bottom.address_left1
                                                                : bottom.address_left2);

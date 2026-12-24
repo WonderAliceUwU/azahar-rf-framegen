@@ -363,7 +363,8 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         if (!pressed && controller_touch_device) {
             std::tie(x, y, pressed) = controller_touch_device->GetStatus();
         }
-        touch_entry.x = static_cast<u16>(x * Core::kScreenBottomWidth);
+        // (Left of the screen, x < 0, in a wide picture: see EmuWindow::TouchPressed)
+        touch_entry.x = static_cast<u16>(static_cast<s16>(x * Core::kScreenBottomWidth));
         touch_entry.y = static_cast<u16>(y * Core::kScreenBottomHeight);
         if (!pressed && input.touch_pressed) {
             pressed = true;
@@ -888,7 +889,7 @@ Core::RunAheadPolicy::InputSnapshot Module::SampleLiveHostInput() {
     if (!pressed && controller_touch_device) {
         std::tie(x, y, pressed) = controller_touch_device->GetStatus();
     }
-    snap.touch_x = static_cast<u16>(x * Core::kScreenBottomWidth);
+    snap.touch_x = static_cast<u16>(static_cast<s16>(x * Core::kScreenBottomWidth));
     snap.touch_y = static_cast<u16>(y * Core::kScreenBottomHeight);
     if (!pressed && input.touch_pressed) {
         pressed = true;

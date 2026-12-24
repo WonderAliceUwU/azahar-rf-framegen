@@ -202,8 +202,10 @@ public:
 
     /// Told by the renderer with each image it shows: whether the two screens are in each other's
     /// place in it (Layout::FieldLayout). Touches go by what is on the displays.
-    static void SetFieldShown(bool shown) {
+    /// `whole`: the game takes touches past the sides of the 4:3 screen, up to the picture's.
+    static void SetFieldShown(bool shown, bool whole) {
         field_shown.store(shown, std::memory_order_relaxed);
+        field_touch_whole.store(whole, std::memory_order_relaxed);
     }
     static bool IsFieldShown() {
         return field_shown.load(std::memory_order_relaxed);
@@ -372,6 +374,7 @@ private:
     std::atomic_bool is_visible{true};
 
     static inline std::atomic_bool field_shown{false};
+    static inline std::atomic_bool field_touch_whole{false};
 
     /**
      * Clip the provided coordinates to be inside the touchscreen area.

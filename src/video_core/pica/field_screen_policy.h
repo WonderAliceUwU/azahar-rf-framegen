@@ -11,6 +11,13 @@
 
 namespace Pica {
 
+/// What a picture was drawn as, for a game with a scene on the bottom screen (FieldScreenPolicy)
+enum class FieldScene : u8 {
+    None,  ///< Each screen in its own place
+    World, ///< The game's world is on the bottom screen, a map on the top one
+    Match, ///< A match is on it, and touches past its sides mean something to the game
+};
+
 /**
  * Isolated policy for games that draw their 3D world on the bottom screen and a map on the top one
  * (Inazuma Eleven 1 and 2): while the world is on, the bottom screen's picture is drawn for the
@@ -19,7 +26,10 @@ namespace Pica {
  * `field = bottom` in `load/mods/<title id>/widescreen.txt` turns it on; `field_flag = <stamp>
  * <count>` names two words of the game's memory (hexadecimal addresses), its count of VBlanks and
  * the count a patch of the game last found the world on at (0: it is off). Without the flag the
- * world is taken to be on all the time.
+ * world is taken to be on all the time. `match_flag = <stamp> <count>` does the same for a match
+ * (Inazuma Eleven plays them on the bottom screen too): the top screen's picture is shown whole
+ * then, never cropped, and touches are told as far as the picture goes, x below 0 and above 319
+ * included. A patch of the game that writes that stamp has to read them with a sign.
  *
  * What a picture was drawn as goes with the picture: the flag is read where the game hands over a
  * command list, the transfer that follows notes it for the buffer it fills, and the displays go by
@@ -43,14 +53,19 @@ public:
         count = count_;
     }
 
+    void ConfigureMatch(VAddr stamp_, VAddr count_) noexcept {
+        match_stamp = stamp_;
+        match_count = count_;
+    }
+
     /// `field_map = 4:3`: of the top screen's picture only the middle is shown, which fills the
     /// place of the bottom screen; otherwise all of it, with bars above and below
     void SetCropsMap(bool crops) noexcept {
         crops_map = crops;
     }
 
-    [[nodiscard]] bool CropsMap() const noexcept {
-        return crops_map;
+    [[nodiscard]] bool CropsMap(FieldScene scene) const noexcept {
+        return crops_map && scene == FieldScene::World;
     }
 
     void Reset() noexcept {
@@ -73,27 +88,33 @@ public:
                age <= Thresholds::STALE_VBLANKS;
     }
 
-    /// Whether the world is on in the game's memory as it is now. `read` gives a word of it, or
-    /// nothing where there is no memory.
+    /// What is on in the game's memory as it is now. `read` gives a word of it, or nothing where
+    /// there is no memory.
     template <typename ReadFn>
-    [[nodiscard]] bool Sample(ReadFn&& read) const {
-        if (!wanted || stamp == 0) {
-            return wanted;
+    [[nodiscard]] FieldScene Sample(ReadFn&& read) const {
+        if (!wanted) {
+            return FieldScene::None;
         }
-        const std::optional<u32> stamp_value = read(stamp);
-        const std::optional<u32> count_value = read(count);
-        return stamp_value && count_value && IsOn(*stamp_value, *count_value);
+        const auto is_on = [&read](VAddr stamp_at, VAddr count_at) {
+            const std::optional<u32> stamp_value = read(stamp_at);
+            const std::optional<u32> count_value = read(count_at);
+            return stamp_value && count_value && IsOn(*stamp_value, *count_value);
+        };
+        if (match_stamp != 0 && is_on(match_stamp, match_count)) {
+            return FieldScene::Match;
+        }
+        return stamp == 0 || is_on(stamp, count) ? FieldScene::World : FieldScene::None;
     }
 
     /// For the draws from here on. True when it changed: what was kept of a picture drawn the
     /// other way does not stand for one drawn from now on.
-    bool SetDrawn(bool on) noexcept {
-        const bool changed = drawn != on;
-        drawn = on;
+    bool SetDrawn(FieldScene scene) noexcept {
+        const bool changed = drawn != scene;
+        drawn = scene;
         return changed;
     }
 
-    [[nodiscard]] bool Drawn() const noexcept {
+    [[nodiscard]] FieldScene Drawn() const noexcept {
         return drawn;
     }
 
@@ -104,21 +125,21 @@ public:
         }
         for (Buffer& buffer : buffers) {
             if (buffer.address == output) {
-                buffer.field = drawn;
+                buffer.scene = drawn;
                 return;
             }
         }
         buffers[next++ % buffers.size()] = {output, drawn};
     }
 
-    /// Whether the buffer on the bottom screen was drawn as the world
-    [[nodiscard]] bool Shown(PAddr bottom_buffer) const noexcept {
+    /// What the buffer on the bottom screen was drawn as
+    [[nodiscard]] FieldScene Shown(PAddr bottom_buffer) const noexcept {
         if (!wanted) {
-            return false;
+            return FieldScene::None;
         }
         for (const Buffer& buffer : buffers) {
             if (buffer.address == bottom_buffer && buffer.address != 0) {
-                return buffer.field;
+                return buffer.scene;
             }
         }
         return drawn;
@@ -127,14 +148,16 @@ public:
 private:
     struct Buffer {
         PAddr address{};
-        bool field{};
+        FieldScene scene{};
     };
 
     bool wanted{};
-    bool drawn{};
+    FieldScene drawn{};
     bool crops_map{};
     VAddr stamp{};
     VAddr count{};
+    VAddr match_stamp{};
+    VAddr match_count{};
     std::array<Buffer, Thresholds::BUFFERS> buffers{};
     std::size_t next{};
 };

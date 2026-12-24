@@ -133,6 +133,15 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
     bool field_wanted = false;
     VAddr field_stamp = 0;
     VAddr field_count = 0;
+    VAddr match_stamp = 0;
+    VAddr match_count = 0;
+    // (Two addresses: read from the line as it was, the space between them is gone in `compact`)
+    const auto read_flag = [](std::string_view line, VAddr& stamp, VAddr& count) {
+        const std::string addresses{line.substr(line.find('=') + 1)};
+        char* rest = nullptr;
+        stamp = static_cast<VAddr>(std::strtoul(addresses.c_str(), &rest, 16));
+        count = static_cast<VAddr>(std::strtoul(rest, nullptr, 16));
+    };
     std::size_t at = 0;
     while (at < text.size()) {
         std::size_t end = text.find('\n', at);
@@ -159,11 +168,9 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
         } else if (compact == "field_map=4:3") {
             field.SetCropsMap(true);
         } else if (compact.starts_with("field_flag=")) {
-            // (Two addresses: read from the line as it was, the space between them is gone here)
-            const std::string addresses{line.substr(line.find('=') + 1)};
-            char* rest = nullptr;
-            field_stamp = static_cast<VAddr>(std::strtoul(addresses.c_str(), &rest, 16));
-            field_count = static_cast<VAddr>(std::strtoul(rest, nullptr, 16));
+            read_flag(line, field_stamp, field_count);
+        } else if (compact.starts_with("match_flag=")) {
+            read_flag(line, match_stamp, match_count);
         } else if (compact.starts_with("ratio=")) {
             const f32 ratio = std::strtof(compact.c_str() + 6, nullptr);
             for (f32& entry : ratios) {
@@ -176,7 +183,8 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
     }
     if (field_wanted) {
         field.Configure(true, field_stamp, field_count);
-        field.SetDrawn(field_stamp == 0);
+        field.ConfigureMatch(match_stamp, match_count);
+        field.SetDrawn(field_stamp == 0 ? FieldScene::World : FieldScene::None);
     }
 }
 

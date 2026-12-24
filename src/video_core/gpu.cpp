@@ -509,7 +509,7 @@ void GPU::DecoderLoop() {
                  next.command.id == Service::GSP::CommandId::MemoryFill)) [[unlikely]] {
                 std::this_thread::sleep_for(std::chrono::milliseconds{3});
             }
-            SetFieldDrawn(next.command, next.field_on);
+            SetFieldDrawn(next.command, next.field_scene);
             const Result exec_result = Execute(next.command);
             if (exec_result.IsError()) [[unlikely]] {
                 const u32 count = impl->decoder_errors.fetch_add(1, std::memory_order_relaxed);
@@ -628,7 +628,7 @@ Result GPU::Submit(const Service::GSP::Command& command) {
         uses_decoder &&
         (command.id == CommandId::SubmitCmdList || command.id == CommandId::MemoryFill ||
          command.id == CommandId::DisplayTransfer || command.id == CommandId::TextureCopy);
-    const bool field_on = SampleField(command);
+    const Pica::FieldScene field_scene = SampleField(command);
     if (!to_decoder) {
         // Where the decoder works behind the game's back, what is left touches nothing of the
         // emulated GPU itself: the memory system asks for the decoder page by page
@@ -642,7 +642,7 @@ Result GPU::Submit(const Service::GSP::Command& command) {
         if (!impl->early_completion || !uses_decoder || ordered_copy) {
             WaitIdle(WaitReason::Command);
         }
-        SetFieldDrawn(command, field_on);
+        SetFieldDrawn(command, field_scene);
         return Execute(command);
     }
     // Validate queued MemoryFill buffer ranges synchronously so invalid commands still return
@@ -666,7 +666,7 @@ Result GPU::Submit(const Service::GSP::Command& command) {
     item.submit_ticks = static_cast<u64>(impl->timing.GetGlobalTicks());
     item.seq = impl->queued_seq + 1;
     item.run_ahead_suppressed = impl->run_ahead_suppress_present;
-    item.field_on = field_on;
+    item.field_scene = field_scene;
     bool may_tell_early = impl->early_completion;
     PAddr pace_target = 0;
     if (impl->early_completion) {
@@ -1443,16 +1443,18 @@ void GPU::ClearAll(bool flush) {
     ResetHeuristics(ResetReason::ClearAll, idle);
 }
 
-bool GPU::SampleField(const Service::GSP::Command& command) const {
+Pica::FieldScene GPU::SampleField(const Service::GSP::Command& command) const {
     const Pica::FieldScreenPolicy& field = impl->pica.Field();
-    return command.id == Service::GSP::CommandId::SubmitCmdList && field.Wanted() &&
-           field.Sample([this](VAddr address) { return impl->memory.Read32OrNullopt(address); });
+    if (command.id != Service::GSP::CommandId::SubmitCmdList || !field.Wanted()) {
+        return Pica::FieldScene::None;
+    }
+    return field.Sample([this](VAddr address) { return impl->memory.Read32OrNullopt(address); });
 }
 
-void GPU::SetFieldDrawn(const Service::GSP::Command& command, bool on) {
+void GPU::SetFieldDrawn(const Service::GSP::Command& command, Pica::FieldScene scene) {
     Pica::FieldScreenPolicy& field = impl->pica.Field();
     if (command.id != Service::GSP::CommandId::SubmitCmdList || !field.Wanted() ||
-        !field.SetDrawn(on)) {
+        !field.SetDrawn(scene)) {
         return;
     }
     // The same lists make another picture from here on

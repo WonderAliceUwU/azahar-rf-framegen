@@ -19,7 +19,7 @@ RendererSoftware::RendererSoftware(Core::System& system, Pica::PicaCore& pica_,
 RendererSoftware::~RendererSoftware() = default;
 
 bool RendererSoftware::CropsTop() const {
-    return pica.IsFieldShown() && pica.Field().CropsMap();
+    return pica.Field().CropsMap(pica.ShownField());
 }
 
 void RendererSoftware::SwapBuffers() {
@@ -34,7 +34,9 @@ void RendererSoftware::PrepareRenderTarget() {
         pica.SetBottomWideFactor(
             1.f / Layout::FieldWidening(render_window.GetFramebufferLayout()));
     }
-    Frontend::EmuWindow::SetFieldShown(pica.IsFieldShown());
+    const Pica::FieldScene scene = pica.ShownField();
+    Frontend::EmuWindow::SetFieldShown(scene != Pica::FieldScene::None,
+                                       scene == Pica::FieldScene::Match);
     const auto& regs_lcd = pica.regs_lcd;
     for (u32 i = 0; i < 3; i++) {
         const u32 fb_id = i == 2 ? 1 : 0;

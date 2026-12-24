@@ -32,6 +32,7 @@ class DebugContext;
 class PicaCore;
 struct RegsLcd;
 union ColorFill;
+enum class FieldScene : u8;
 } // namespace Pica
 
 namespace Frontend {
@@ -71,10 +72,11 @@ public:
     /// Flushes and invalidates all memory in the rasterizer cache and removes any leftover state.
     void ClearAll(bool flush);
 
-    /// Whether the game's world is on as it hands over this command list (Pica::FieldScreenPolicy)
-    bool SampleField(const Service::GSP::Command& command) const;
+    /// The game's scene on the bottom screen as it hands over this command list
+    /// (Pica::FieldScreenPolicy)
+    Pica::FieldScene SampleField(const Service::GSP::Command& command) const;
     /// ... and what that means for the draws of the list, told right before it is carried out
-    void SetFieldDrawn(const Service::GSP::Command& command, bool on);
+    void SetFieldDrawn(const Service::GSP::Command& command, Pica::FieldScene scene);
 
     /// Executes the provided GSP command.
     Result Execute(const Service::GSP::Command& command);

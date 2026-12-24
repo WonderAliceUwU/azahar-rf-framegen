@@ -275,6 +275,8 @@ private:
     /// The image being composed shows the game's world in the top screen's place, and the map in the
     /// bottom one's (Layout::FieldLayout)
     bool field_shown{};
+    /// ... and what is on it
+    Pica::FieldScene shown_scene{};
     bool screenRendered;
     u64 previous_game_frame_tick{};
 };

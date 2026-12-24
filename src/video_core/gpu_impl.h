@@ -74,8 +74,9 @@ struct GPU::Impl {
         bool has_called_lists{};
         std::vector<Pica::PicaCore::CalledListCopy> called_lists;
         std::vector<u8> called_bytes;
-        /// The game's world was on when this was handed over (Pica::FieldScreenPolicy)
-        bool field_on{};
+        /// The game's scene on the bottom screen when this was handed over
+        /// (Pica::FieldScreenPolicy)
+        Pica::FieldScene field_scene{};
         /// Not a command but a buffer swap, kept in its place among the commands
         bool is_swap{};
         u32 swap_screen{};
