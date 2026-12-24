@@ -50,6 +50,7 @@ struct DrawBox {
     f32 max_w{};
     f32 min_z{};
     f32 max_z{};
+    f32 max_abs_y{}; ///< As max_abs_ndc, y only: how far it reaches to the sides of a screen
 };
 
 /**
@@ -105,9 +106,9 @@ public:
         /// Largest texture (each way) of a full-screen piece that is a plain colour, not a picture:
         /// the fades of Inazuma Eleven have one of 16x16, its smallest pictures 512x256.
         static constexpr u32 PLAIN_TEXTURE_SIZE = 16;
-        /// Maximum unclamped |NDC| extent of a picture made for the whole screen: under a pixel past
-        /// it. A piece of a scene that happens to cover the screen (a pitch's grass) goes further.
-        static constexpr f32 WHOLE_PICTURE_MAX_NDC = 1.01f;
+        /// How far to the sides (unclamped |NDC|) a picture made as wide as the screen may reach: under
+        /// a pixel past it. A piece of a scene that happens to cover it (a pitch's grass) goes further.
+        static constexpr f32 PICTURE_MAX_SIDE_NDC = 1.01f;
         /// Shape of the bottom screen, and of a scene drawn for it.
         static constexpr f32 BOTTOM_RATIO = 4.f / 3.f;
     };
@@ -174,9 +175,10 @@ public:
         return match_layout;
     }
 
-    /// Whether the draw just decided on (Decide) is a strip of a match's screen, from side to side
-    [[nodiscard]] bool IsMatchStrip() const noexcept {
-        return match_strip;
+    /// Whether the draw just decided on (Decide) is a picture from side to side of the bottom screen,
+    /// but not from top to bottom (a duel's values, the referee): what is at its ends goes on
+    [[nodiscard]] bool IsStrip() const noexcept {
+        return strip;
     }
 
     /// Whether it is a picture as large as the bottom screen (a photo, a notice): it keeps its shape,
@@ -226,7 +228,7 @@ public:
         field.Reset();
         field_edges.Reset();
         match_layout.Reset();
-        match_strip = false;
+        strip = false;
         whole_picture = false;
         scales = {};
         draws_wide = false;
@@ -526,7 +528,7 @@ public:
                                     SmallDrawBoxFn&& small_draw_box,
                                     MultiQuadFlatFn&& is_multi_quad_full_screen_flat = {}) {
         WideScales out;
-        match_strip = false;
+        strip = false;
         whole_picture = false;
         // While the game's world is on the bottom screen the two change places: the top screen is
         // shown in its own shape then
@@ -597,20 +599,17 @@ public:
                         ((box.bottom <= -Thresholds::FULL_SCREEN_EDGE &&
                           box.top >= Thresholds::FULL_SCREEN_EDGE) ||
                          IsCornerScratchClearQuad(regs, box))) {
-                        const bool picture = bottom && IsFlatBox(box) && HasPicture(regs);
-                        const bool from_top_to_bottom = box.left <= -Thresholds::FULL_SCREEN_EDGE &&
-                                                        box.right >= Thresholds::FULL_SCREEN_EDGE;
+                        // Only a plain colour can be stretched. A picture made as wide as the screen
+                        // keeps its shape (PicaCore::DrawPlaced sees to it), and so does the part of
+                        // a scene that happens to be as wide, as the rest of the scene.
+                        const bool textured = bottom && IsFlatBox(box) && HasPicture(regs);
+                        const bool made_for_screen =
+                            textured && box.max_abs_y <= Thresholds::PICTURE_MAX_SIDE_NDC;
                         // (The box is the picture's as it is stored, on its side)
-                        match_strip = field.Drawn() == FieldScene::Match && picture &&
-                                      MatchLayoutPolicy::SplitsStrip(
-                                          {-box.top, -box.bottom, box.left, box.right});
-                        // Only a plain colour can be stretched. A picture made for the screen keeps
-                        // its shape (PicaCore::DrawPlaced sees to it), and so does the part of a
-                        // scene that happens to cover the screen, as the rest of the scene.
-                        const bool covers = picture && from_top_to_bottom;
-                        whole_picture =
-                            covers && box.max_abs_ndc <= Thresholds::WHOLE_PICTURE_MAX_NDC;
-                        if (!covers || whole_picture) {
+                        strip = made_for_screen && MatchLayoutPolicy::SplitsStrip(
+                                                       {-box.top, -box.bottom, box.left, box.right});
+                        whole_picture = made_for_screen && !strip;
+                        if (!textured || made_for_screen) {
                             out.flat = 1.f;
                             full_screen_flat = true;
                             full_screen_flat_verified = IsFlatBox(box);
@@ -674,7 +673,7 @@ private:
     FieldScreenPolicy field;
     FieldEdgePolicy field_edges;
     MatchLayoutPolicy match_layout;
-    bool match_strip{};
+    bool strip{};
     bool whole_picture{};
     bool draws_wide{};
     WideScales scales{};

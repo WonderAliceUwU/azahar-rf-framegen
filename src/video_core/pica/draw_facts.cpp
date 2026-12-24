@@ -204,6 +204,7 @@ bool PicaCore::SmallDrawBox(bool is_indexed, DrawBox& box, bool apply_wide, u32 
     f32 bottom = 1.f;
     f32 top = -1.f;
     f32 max_abs_ndc = 0.f;
+    f32 max_abs_y = 0.f;
     f32 min_w = std::numeric_limits<f32>::max();
     f32 max_w = 0.f;
     f32 min_z = std::numeric_limits<f32>::max();
@@ -236,12 +237,13 @@ bool PicaCore::SmallDrawBox(bool is_indexed, DrawBox& box, bool apply_wide, u32 
         bottom = std::min(bottom, std::clamp(y, -1.f, 1.f));
         top = std::max(top, std::clamp(y, -1.f, 1.f));
         max_abs_ndc = std::max({max_abs_ndc, std::abs(x), std::abs(y)});
+        max_abs_y = std::max(max_abs_y, std::abs(y));
         min_w = std::min(min_w, w);
         max_w = std::max(max_w, w);
         min_z = std::min(min_z, z);
         max_z = std::max(max_z, z);
     }
-    box = DrawBox{left, right, bottom, top, max_abs_ndc, min_w, max_w, min_z, max_z};
+    box = DrawBox{left, right, bottom, top, max_abs_ndc, min_w, max_w, min_z, max_z, max_abs_y};
     return true;
 }
 

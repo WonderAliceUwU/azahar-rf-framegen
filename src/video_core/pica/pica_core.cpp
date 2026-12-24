@@ -1574,10 +1574,10 @@ void PicaCore::DrawArrays(bool is_indexed) {
         wide_screen.SetScales(scales);
     }
 
-    // One whose place depends on what it is, in a match's flat pictures or over the world: shaded
-    // here
+    // One whose place depends on what it is, among the flat pictures of a match or over the world:
+    // shaded here
     const f32 shift = wide_screen.GetScales().shift;
-    const PlacedAs placed_as = wide_screen.IsMatchStrip()     ? PlacedAs::Strip
+    const PlacedAs placed_as = wide_screen.IsStrip()          ? PlacedAs::Strip
                                : wide_screen.IsWholePicture() ? PlacedAs::Picture
                                                               : PlacedAs::Panel;
     const bool placed = (placed_as != PlacedAs::Panel || shift != 0.f ||

@@ -325,7 +325,7 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK_FALSE(Layout::FieldLayout(layout, true).top_screen_enabled);
     }
 
-    SECTION("A match's strip from side to side is told from a fade, in a match only") {
+    SECTION("A strip from side to side of the bottom screen is told from a fade") {
         WideScreenPolicy policy;
         RegsInternal regs{};
         ShaderSetup vs_setup{};
@@ -349,11 +349,11 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
                     return true;
                 });
             CHECK((scene == FieldScene::None || scales.flat == 1.f));
-            return policy.IsMatchStrip();
+            return policy.IsStrip();
         };
         CHECK(is_strip(FieldScene::Match, strip));
         CHECK_FALSE(is_strip(FieldScene::Match, fade));
-        CHECK_FALSE(is_strip(FieldScene::World, strip));
+        CHECK(is_strip(FieldScene::World, strip));
         CHECK_FALSE(is_strip(FieldScene::None, strip));
 
         // The top screen's draws are laid out anew in a match, for a place of another shape
@@ -378,7 +378,8 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         regs.pipeline.num_vertices = 4;
         policy.ParseConfig("field = bottom\nfield_flag = 100 200\nmatch_flag = 300 200\n");
         policy.SetBottomFactor(0.75f);
-        const auto flat = [&](FieldScene scene, f32 reach, u32 width, u32 height) {
+        const auto flat = [&](FieldScene scene, f32 reach, u32 width, u32 height,
+                              f32 low = -1.f) {
             policy.Field().SetDrawn(scene);
             regs.texturing.main_config.texture0_enable.Assign(width != 0);
             regs.texturing.texture0.width.Assign(width);
@@ -387,7 +388,7 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
                 .Decide(
                     regs, vs_setup, [] { return false; },
                     [&](DrawBox& box) {
-                        box = {-1.f, 1.f, -1.f, 1.f, reach, 1.f, 1.f, 0.f, 0.f};
+                        box = {low, 1.f, -1.f, 1.f, reach, 1.f, 1.f, 0.f, 0.f, reach};
                         return true;
                     })
                 .flat;
@@ -401,9 +402,15 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
             // A photo: PicaCore::DrawPlaced gives it its place
             CHECK(flat(scene, 1.f, 512, 256) == 1.f);
             CHECK(policy.IsWholePicture());
-            CHECK_FALSE(policy.IsMatchStrip());
+            CHECK_FALSE(policy.IsStrip());
             // The grass of a pitch that reaches past the screen: as wide as the rest of the pitch
             CHECK(flat(scene, 2.274f, 128, 256) == 0.75f);
+            CHECK_FALSE(policy.IsWholePicture());
+            // The same where the pitch ends half way up, and a picture that does
+            CHECK(flat(scene, 2.724f, 128, 256, 0.333f) == 0.75f);
+            CHECK_FALSE(policy.IsStrip());
+            CHECK(flat(scene, 1.f, 512, 128, 0.f) == 1.f);
+            CHECK(policy.IsStrip());
             CHECK_FALSE(policy.IsWholePicture());
         }
         CHECK(flat(FieldScene::None, 1.f, 512, 256) == 1.f);
