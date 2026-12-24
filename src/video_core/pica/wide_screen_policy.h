@@ -102,6 +102,12 @@ public:
         static constexpr f32 MULTI_QUAD_MAX_ABS_NDC = 1.35f;
         /// Draws between periodic widescreen classification logs in profile builds.
         static constexpr u32 STATS_LOG_EVERY = 16384;
+        /// Largest texture (each way) of a full-screen piece that is a plain colour, not a picture:
+        /// the fades of Inazuma Eleven have one of 16x16, its smallest pictures 512x256.
+        static constexpr u32 PLAIN_TEXTURE_SIZE = 16;
+        /// Maximum unclamped |NDC| extent of a picture made for the whole screen: under a pixel past
+        /// it. A piece of a scene that happens to cover the screen (a pitch's grass) goes further.
+        static constexpr f32 WHOLE_PICTURE_MAX_NDC = 1.01f;
         /// Shape of the bottom screen, and of a scene drawn for it.
         static constexpr f32 BOTTOM_RATIO = 4.f / 3.f;
     };
@@ -173,6 +179,12 @@ public:
         return match_strip;
     }
 
+    /// Whether it is a picture as large as the bottom screen (a photo, a notice): it keeps its shape,
+    /// and what is at its sides is covered in black
+    [[nodiscard]] bool IsWholePicture() const noexcept {
+        return whole_picture;
+    }
+
     /// Whether the draw goes to the top screen of a match, shown in a place of another shape
     [[nodiscard]] bool IsMatchPanelDraw(const RegsInternal& regs) const noexcept {
         if (field.Drawn() != FieldScene::Match || !enabled || !match_layout.IsOtherShape()) {
@@ -215,6 +227,7 @@ public:
         field_edges.Reset();
         match_layout.Reset();
         match_strip = false;
+        whole_picture = false;
         scales = {};
         draws_wide = false;
     }
@@ -369,6 +382,14 @@ public:
                 std::abs(box.max_w - 1.f) < Thresholds::FLAT_W_TOLERANCE);
     }
 
+    /// Pure helper: whether what is drawn has a picture on it, rather than a plain colour
+    [[nodiscard]] static bool HasPicture(const RegsInternal& regs) noexcept {
+        const auto& texturing = regs.texturing;
+        return texturing.main_config.texture0_enable &&
+               (texturing.texture0.width > Thresholds::PLAIN_TEXTURE_SIZE ||
+                texturing.texture0.height > Thresholds::PLAIN_TEXTURE_SIZE);
+    }
+
     /// Pure structural pre-filter: returns true when a draw may be a multi-quad full-screen flat
     /// overlay (e.g. a 2D bokeh/blur pass composed of 2..32 offset full-screen quads) worth
     /// verifying quad-by-quad. Rejects depth-writing 3D meshes and non-quad draws in O(1).
@@ -506,6 +527,7 @@ public:
                                     MultiQuadFlatFn&& is_multi_quad_full_screen_flat = {}) {
         WideScales out;
         match_strip = false;
+        whole_picture = false;
         // While the game's world is on the bottom screen the two change places: the top screen is
         // shown in its own shape then
         const bool field_on = field.Drawn() != FieldScene::None;
@@ -575,15 +597,25 @@ public:
                         ((box.bottom <= -Thresholds::FULL_SCREEN_EDGE &&
                           box.top >= Thresholds::FULL_SCREEN_EDGE) ||
                          IsCornerScratchClearQuad(regs, box))) {
-                        out.flat = 1.f;
-                        full_screen_flat = true;
-                        full_screen_flat_verified = IsFlatBox(box);
-                        NoteFullScreenFlat();
+                        const bool picture = bottom && IsFlatBox(box) && HasPicture(regs);
+                        const bool from_top_to_bottom = box.left <= -Thresholds::FULL_SCREEN_EDGE &&
+                                                        box.right >= Thresholds::FULL_SCREEN_EDGE;
                         // (The box is the picture's as it is stored, on its side)
-                        match_strip = field.Drawn() == FieldScene::Match && IsFlatBox(box) &&
-                                      regs.texturing.main_config.texture0_enable &&
+                        match_strip = field.Drawn() == FieldScene::Match && picture &&
                                       MatchLayoutPolicy::SplitsStrip(
                                           {-box.top, -box.bottom, box.left, box.right});
+                        // Only a plain colour can be stretched. A picture made for the screen keeps
+                        // its shape (PicaCore::DrawPlaced sees to it), and so does the part of a
+                        // scene that happens to cover the screen, as the rest of the scene.
+                        const bool covers = picture && from_top_to_bottom;
+                        whole_picture =
+                            covers && box.max_abs_ndc <= Thresholds::WHOLE_PICTURE_MAX_NDC;
+                        if (!covers || whole_picture) {
+                            out.flat = 1.f;
+                            full_screen_flat = true;
+                            full_screen_flat_verified = IsFlatBox(box);
+                            NoteFullScreenFlat();
+                        }
                     }
                     if (need_perspective_check && IsFullScreenPerspectiveOverlay(regs, box)) {
                         out.x = 1.f;
@@ -643,6 +675,7 @@ private:
     FieldEdgePolicy field_edges;
     MatchLayoutPolicy match_layout;
     bool match_strip{};
+    bool whole_picture{};
     bool draws_wide{};
     WideScales scales{};
     s8 axis{-1};

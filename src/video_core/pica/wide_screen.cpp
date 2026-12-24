@@ -281,13 +281,13 @@ void PicaCore::DrawShifted(std::vector<OutputVertex>& vertices, f32 shift) {
     AddTriangles(vertices);
 }
 
-void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, bool strip) {
+void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, PlacedAs as) {
     using Topology = PipelineRegs::TriangleTopology;
     // A viewer's x is -y of the vertex, and their y is its x (the pictures lie on their side)
     const auto across = [](const OutputVertex& v) { return -v.pos.y.ToFloat32(); };
     const auto up = [](const OutputVertex& v) { return v.pos.x.ToFloat32(); };
 
-    if (strip) {
+    if (as != PlacedAs::Panel) {
         const f32 factor = wide_screen.BottomFactor();
         const auto [low, high] = std::ranges::minmax_element(
             vertices, [&](const auto& a, const auto& b) { return across(a) < across(b); });
@@ -298,7 +298,8 @@ void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, bool strip) {
             vertex.pos.y = f24::FromFloat32(vertex.pos.y.ToFloat32() * factor);
         }
         AddTriangles(vertices);
-        // What is at its ends goes on to the sides of the screen
+        // What is at a strip's ends goes on to the sides of the screen. Beside a picture it is black
+        // there, as much as the picture itself is to be seen.
         const auto end = [&](f32 at, f32 opposite, f32 from, f32 to) {
             for (std::size_t i = 0; i < whole.size(); ++i) {
                 OutputVertex vertex = whole[i];
@@ -314,6 +315,9 @@ void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, bool strip) {
                 vertex = OutputVertex::Mix(here ? vertex : *other, here ? *other : vertex, IN);
                 vertex.pos = whole[i].pos;
                 vertex.pos.y = f24::FromFloat32(-(across(whole[i]) == left ? from : to));
+                if (as == PlacedAs::Picture) {
+                    vertex.color.x = vertex.color.y = vertex.color.z = f24::Zero();
+                }
                 vertices[i] = vertex;
             }
             AddTriangles(vertices);

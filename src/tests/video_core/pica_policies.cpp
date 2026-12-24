@@ -332,6 +332,8 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         regs.rasterizer.viewport_size_x.Assign(ToF24Raw(120.f));
         regs.rasterizer.viewport_size_y.Assign(ToF24Raw(160.f));
         regs.texturing.main_config.texture0_enable.Assign(1);
+        regs.texturing.texture0.width.Assign(256);
+        regs.texturing.texture0.height.Assign(64);
         regs.pipeline.num_vertices = 4;
         policy.ParseConfig("field = bottom\nfield_flag = 100 200\nmatch_flag = 300 200\n");
         policy.SetBottomFactor(0.75f);
@@ -365,6 +367,51 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         regs.rasterizer.viewport_size_y.Assign(ToF24Raw(160.f));
         policy.Field().SetDrawn(FieldScene::Match);
         CHECK_FALSE(policy.IsMatchPanelDraw(regs));
+    }
+
+    SECTION("Over the bottom screen only a plain colour is stretched") {
+        WideScreenPolicy policy;
+        RegsInternal regs{};
+        ShaderSetup vs_setup{};
+        regs.rasterizer.viewport_size_x.Assign(ToF24Raw(120.f));
+        regs.rasterizer.viewport_size_y.Assign(ToF24Raw(160.f));
+        regs.pipeline.num_vertices = 4;
+        policy.ParseConfig("field = bottom\nfield_flag = 100 200\nmatch_flag = 300 200\n");
+        policy.SetBottomFactor(0.75f);
+        const auto flat = [&](FieldScene scene, f32 reach, u32 width, u32 height) {
+            policy.Field().SetDrawn(scene);
+            regs.texturing.main_config.texture0_enable.Assign(width != 0);
+            regs.texturing.texture0.width.Assign(width);
+            regs.texturing.texture0.height.Assign(height);
+            return policy
+                .Decide(
+                    regs, vs_setup, [] { return false; },
+                    [&](DrawBox& box) {
+                        box = {-1.f, 1.f, -1.f, 1.f, reach, 1.f, 1.f, 0.f, 0.f};
+                        return true;
+                    })
+                .flat;
+        };
+        for (const FieldScene scene : {FieldScene::World, FieldScene::Menu, FieldScene::Match}) {
+            // A fade, with a tile of its colour or none
+            CHECK(flat(scene, 1.f, 16, 16) == 1.f);
+            CHECK_FALSE(policy.IsWholePicture());
+            CHECK(flat(scene, 1.f, 0, 0) == 1.f);
+            CHECK_FALSE(policy.IsWholePicture());
+            // A photo: PicaCore::DrawPlaced gives it its place
+            CHECK(flat(scene, 1.f, 512, 256) == 1.f);
+            CHECK(policy.IsWholePicture());
+            CHECK_FALSE(policy.IsMatchStrip());
+            // The grass of a pitch that reaches past the screen: as wide as the rest of the pitch
+            CHECK(flat(scene, 2.274f, 128, 256) == 0.75f);
+            CHECK_FALSE(policy.IsWholePicture());
+        }
+        CHECK(flat(FieldScene::None, 1.f, 512, 256) == 1.f);
+        CHECK_FALSE(policy.IsWholePicture());
+        // Nothing to do on a display of the screen's own shape
+        policy.SetBottomFactor(1.f);
+        CHECK(flat(FieldScene::World, 1.f, 512, 256) == 1.f);
+        CHECK_FALSE(policy.IsWholePicture());
     }
 
     SECTION("A match's panel is laid out for the shape of its place") {

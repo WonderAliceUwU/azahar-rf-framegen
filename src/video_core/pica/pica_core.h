@@ -273,8 +273,10 @@ private:
     /// Tells the layout of a match's top screen of a draw, whether it is carried out or not
     void NoteMatchPiece(bool is_indexed);
     /// Hands over the triangles of a draw shaded here where a match's layout puts them
-    /// (match_layout_policy.h): a strip of the bottom screen, or pieces of the top one
-    void DrawPlaced(std::vector<OutputVertex>& vertices, bool strip);
+    /// (match_layout_policy.h): a strip of the bottom screen, or pieces of the top one. Or a
+    /// picture as large as the bottom screen, with black beside it (WideScreenPolicy)
+    enum class PlacedAs { Panel, Strip, Picture };
+    void DrawPlaced(std::vector<OutputVertex>& vertices, PlacedAs as);
     /// The same for a draw that goes to a side of the world (WideScales::shift)
     void DrawShifted(std::vector<OutputVertex>& vertices, f32 shift);
     void AddTriangles(std::span<const OutputVertex> vertices);
