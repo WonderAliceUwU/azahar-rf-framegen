@@ -1578,7 +1578,8 @@ void PicaCore::DrawArrays(bool is_indexed) {
     // here
     const f32 shift = wide_screen.GetScales().shift;
     const bool match_strip = wide_screen.IsMatchStrip();
-    const bool placed = (match_strip || shift != 0.f || wide_screen.IsMatchPanelDraw(regs.internal)) &&
+    const bool placed = (match_strip || shift != 0.f ||
+                         wide_screen.IsMatchPanelDraw(regs.internal)) &&
                         regs.internal.pipeline.use_gs == PipelineRegs::UseGS::No &&
                         primitive_assembler.IsEmpty();
 

@@ -12,10 +12,10 @@
 namespace Pica {
 
 /**
- * Isolated policy for what a game draws flat over its world on the bottom screen (FieldScreenPolicy)
- * and belongs to one of its sides: a button in a corner, the panels of a menu. The world is shown
- * wider than the screen it was made for, so these go to the sides of the picture, at the distance
- * from them the game gives them; everything else flat stays about the middle.
+ * Isolated policy for what a game draws flat over its world on the bottom screen and belongs to
+ * one of its sides (FieldScreenPolicy): a button in a corner, the panels of a menu. The world is
+ * shown wider than the screen it was made for, so these go to the sides of the picture, at the
+ * distance from them the game gives them; everything else flat stays about the middle.
  *
  * `load/mods/<title id>/widescreen.txt` names them by where they are, in pixels of the bottom
  * screen: `field_left`, `field_right` and, for while the game's menu is open over the world
@@ -90,8 +90,8 @@ public:
         return 0;
     }
 
-    /// Where the game is told a touch is, across: `x` and `y` in its pixels (x past the screen where
-    /// the picture is wider), `widening` how much wider than the screen the picture is.
+    /// Where the game is told a touch is, across: `x` and `y` in its pixels (x past the screen
+    /// where the picture is wider), `widening` how much wider than the screen the picture is.
     [[nodiscard]] f32 TouchX(FieldScene scene, f32 x, f32 y, f32 widening) const noexcept {
         const f32 shift = Thresholds::WIDTH / 2.f * (widening - 1.f);
         for (std::size_t i = 0; shift != 0.f && i < Areas; ++i) {
