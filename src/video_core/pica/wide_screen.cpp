@@ -144,6 +144,7 @@ void WideScreenPolicy::ParseConfig(std::string_view text) {
         {"field_right=", Edges::FieldRight},
         {"menu_left=", Edges::MenuLeft},
         {"menu_right=", Edges::MenuRight},
+        {"menu_left_low=", Edges::MenuLeftLow},
     }};
     // (Two addresses: read from the line as it was, the space between them is gone in `compact`)
     const auto read_flag = [](std::string_view line, VAddr& stamp, VAddr& count) {

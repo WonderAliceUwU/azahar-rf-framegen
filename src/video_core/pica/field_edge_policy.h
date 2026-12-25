@@ -19,7 +19,8 @@ namespace Pica {
  *
  * `load/mods/<title id>/widescreen.txt` names them by where they are, in pixels of the bottom
  * screen: `field_left`, `field_right` and, for while the game's menu is open over the world
- * (`field_menu = <pointer>`), `menu_left`, `menu_right`, each `= <x0> <y0> <x1> <y1>`.
+ * (`field_menu = <pointer>`), `menu_left`, `menu_right`, each `= <x0> <y0> <x1> <y1>`. A menu that
+ * reaches down beside what is at the right has a second, narrower and taller, `menu_left_low`.
  *
  * A touch where a piece is seen is told to the game where the game has it; one where it no longer
  * is, beside it. So a game needs to know nothing about it, whatever the shape of the display.
@@ -41,7 +42,7 @@ public:
         static constexpr u32 MAX_MENU_VERTICES = 192;
     };
 
-    enum Area : std::size_t { FieldLeft, FieldRight, MenuLeft, MenuRight, Areas };
+    enum Area : std::size_t { FieldLeft, FieldRight, MenuLeft, MenuRight, MenuLeftLow, Areas };
 
     /// In pixels, from the upper left corner; empty where the game has none
     struct Rect {

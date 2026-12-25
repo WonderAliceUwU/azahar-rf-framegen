@@ -233,7 +233,8 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         WideScreenPolicy policy;
         policy.ParseConfig("field = bottom\nfield_flag = 100 200\nfield_menu = 300\n"
                            "field_right = 272 0 320 48\nmenu_left = 0 0 150 180\n"
-                           "menu_right = 140 185 320 240 # money\n");
+                           "menu_right = 140 185 320 240 # money\n"
+                           "menu_left_low = 0 0 145 240\n");
         const auto sample = [&](u32 world, u32 windows, u32 pointer = 0x400) {
             return policy.Field().Sample([&](VAddr address) -> std::optional<u32> {
                 return address == 0x100   ? world
@@ -264,6 +265,15 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(edges.SideOf(FieldScene::Menu, order) == -1);
         CHECK(edges.SideOf(FieldScene::Menu, frame) == 1);
         CHECK(edges.SideOf(FieldScene::Menu, dialog) == 0);
+        // The last orders of a long menu, beside the money
+        const FieldEdgePolicy::Rect last{30.f, 190.f, 135.f, 206.f};
+        const FieldEdgePolicy::Rect corner{135.f, 190.f, 143.f, 206.f};
+        CHECK(edges.SideOf(FieldScene::Menu, last) == -1);
+        CHECK(edges.SideOf(FieldScene::Menu, corner) == -1);
+        // (A draw may hold the text of several of them, from the wide area down into the low one)
+        const FieldEdgePolicy::Rect texts{30.f, 132.f, 90.f, 204.f};
+        CHECK(edges.SideOf(FieldScene::Menu, texts) == -1);
+        CHECK(edges.SideOf(FieldScene::World, last) == 0);
 
         // Moved before it is squeezed: the bag's right edge, 8 from the screen's, is 8 from the
         // picture's, 426.7 wide
@@ -289,6 +299,8 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(touch(FieldScene::World, 20.f, 60.f) == 20.f);
         CHECK(std::abs(touch(FieldScene::Menu, 20.f - past, 60.f) - 20.f) < 0.01f);
         CHECK(touch(FieldScene::Menu, 120.f, 60.f) == 150.f);
+        CHECK(std::abs(touch(FieldScene::Menu, 20.f - past, 200.f) - 20.f) < 0.01f);
+        CHECK(std::abs(touch(FieldScene::Menu, 200.f + past, 200.f) - 200.f) < 0.01f);
         CHECK(touch(FieldScene::Match, 20.f - past, 60.f) == 20.f - past);
         CHECK(edges.TouchX(FieldScene::World, 300.f, 20.f, 1.f) == 300.f);
 
