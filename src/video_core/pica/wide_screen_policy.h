@@ -633,6 +633,16 @@ public:
                             NoteFullScreenFlat();
                         }
                     }
+                    const auto& texture = regs.texturing.texture0;
+                    constexpr u32 max_quarter = FieldEffectPolicy::Thresholds::QUARTER_MAX_TEXTURE;
+                    if (bottom && need_flat_check && !full_screen_flat && IsFlatBox(box) &&
+                        HasPicture(regs) && texture.width <= max_quarter &&
+                        texture.height <= max_quarter &&
+                        field_effect.NoteQuarter(texture.GetPhysicalAddress(), box.left, box.right,
+                                                 box.bottom, box.top)) {
+                        out.flat = 1.f;
+                        full_screen_flat_verified = true;
+                    }
                     // (-y is a viewer's x, and one end at the most is cut off: it is the one that
                     // reaches furthest)
                     const bool is_across = box.bottom <= -1.f || box.top >= 1.f;

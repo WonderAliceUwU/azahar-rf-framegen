@@ -476,6 +476,30 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(flat(BOLT, 8, -1.f, -0.454f, 1.057f, 4) == 0.75f);
     }
 
+    SECTION("A backdrop made of one quarter four times covers the whole bottom screen") {
+        FieldEffectPolicy effect;
+        constexpr u32 BLUR = 0x1000;
+        // The first one ever is not known yet, the others are
+        CHECK_FALSE(effect.NoteQuarter(BLUR, -1.f, 0.f, -1.f, 0.f));
+        CHECK(effect.NoteQuarter(BLUR, -1.f, 0.f, 0.f, 1.f));
+        CHECK(effect.NoteQuarter(BLUR, 0.f, 1.f, -1.f, 0.f));
+        effect.NoteDraw();
+        effect.EndPicture();
+        CHECK(effect.NoteQuarter(BLUR, -1.f, 0.f, -1.f, 0.f));
+        // Not a piece of another size, nor a photo with a texture for each quarter
+        CHECK_FALSE(effect.NoteQuarter(BLUR, -1.f, 0.2f, -1.f, 0.f));
+        CHECK_FALSE(effect.NoteQuarter(BLUR + 0x100, -1.f, 0.f, -1.f, 0.f));
+        CHECK_FALSE(effect.NoteQuarter(BLUR + 0x200, -1.f, 0.f, 0.f, 1.f));
+        CHECK_FALSE(effect.NoteQuarter(BLUR + 0x300, 0.f, 1.f, -1.f, 0.f));
+        // Some pictures without it and it is over; the same corner again does not bring it back
+        for (u32 i = 0; i <= FieldEffectPolicy::Thresholds::PICTURES_KEPT; ++i) {
+            effect.NoteDraw();
+            effect.EndPicture();
+        }
+        CHECK_FALSE(effect.NoteQuarter(BLUR, -1.f, 0.f, -1.f, 0.f));
+        CHECK_FALSE(effect.NoteQuarter(BLUR, -1.f, 0.f, -1.f, 0.f));
+    }
+
     SECTION("A band that runs across the bottom screen reaches both sides") {
         using Piece = FieldEffectPolicy::BandPiece;
         constexpr f32 REACH = 4.f / 3.f;
