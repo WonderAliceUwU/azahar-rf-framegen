@@ -36,6 +36,9 @@ struct WideScales {
     /// How far a flat draw is moved along the squeezed axis, before it is squeezed: to a side of
     /// the picture (FieldEdgePolicy). Host shaders know nothing of it, such a draw is shaded here.
     f32 shift{};
+    /// How far to a viewer's right another copy of a flat draw goes, before both are squeezed (a band
+    /// that runs across the screen, FieldEffectPolicy). Shaded here too.
+    f32 copy{};
     bool operator==(const WideScales&) const = default;
 };
 
@@ -628,6 +631,25 @@ public:
                             full_screen_flat = true;
                             full_screen_flat_verified = IsFlatBox(box);
                             NoteFullScreenFlat();
+                        }
+                    }
+                    // (-y is a viewer's x, and one end at the most is cut off: it is the one that
+                    // reaches furthest)
+                    const bool is_across = box.bottom <= -1.f || box.top >= 1.f;
+                    if (bottom && need_flat_check && !whole_picture && is_across && box.min_w > 0.f &&
+                        IsFlatBox(box) && HasPicture(regs)) {
+                        const bool cut_right = box.bottom <= -1.f && box.top < 1.f;
+                        const bool cut_left = box.top >= 1.f && box.bottom > -1.f;
+                        out.copy = field_effect.NoteBand(
+                            {regs.texturing.texture0.GetPhysicalAddress(),
+                             cut_left ? -box.max_abs_y : -box.top,
+                             cut_right ? box.max_abs_y : -box.bottom, box.left, box.right},
+                            1.f / current_factor);
+                        if (out.copy != 0.f) {
+                            // (PicaCore::DrawPlaced squeezes it, with its copy)
+                            strip = false;
+                            out.flat = 1.f;
+                            full_screen_flat_verified = true;
                         }
                     }
                     if (!full_screen_flat && plain_texture != 0 && IsFlatBox(box) &&

@@ -458,6 +458,12 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(flat(BOLT + 0x100, 8, -1.f, -0.454f, 1.057f, 4) == 0.75f);
         // A picture is never such a piece
         CHECK(flat(BOLT + 0x200, 64, -1.f, 1.f, 1.057f, 4) == 0.75f);
+        // It may swing back for a while
+        CHECK(flat(BOLT, 8, -1.f, 1.f, 1.02f, 4) == 1.f);
+        for (u32 i = 0; i < 20; ++i) {
+            flat(BOLT, 8, -1.f, 1.f, 1.02f, 4);
+            policy.FieldEffect().EndPicture();
+        }
         // Pictures nothing is drawn for leave it as it is, others without it end it
         for (u32 i = 0; i < 20; ++i) {
             policy.FieldEffect().EndPicture();
@@ -468,6 +474,31 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
             policy.FieldEffect().EndPicture();
         }
         CHECK(flat(BOLT, 8, -1.f, -0.454f, 1.057f, 4) == 0.75f);
+    }
+
+    SECTION("A band that runs across the bottom screen reaches both sides") {
+        using Piece = FieldEffectPolicy::BandPiece;
+        constexpr f32 REACH = 4.f / 3.f;
+        FieldEffectPolicy effect;
+        const auto pair = [&](f32 left, u32 second_texture = 0x1000) {
+            effect.EndPicture();
+            CHECK(effect.NoteBand(Piece{0x1000, left, left + 2.f, 0.2f, 0.6f}, REACH) == 0.f);
+            return effect.NoteBand(Piece{second_texture, left + 2.f, left + 4.f, 0.2f, 0.6f}, REACH);
+        };
+        // Enough of it at both sides; at the right it ends short; at the left it does
+        CHECK(pair(-1.75f) == 0.f);
+        CHECK(pair(-2.75f) == 2.f);
+        CHECK(pair(-1.125f) == -4.f);
+        // On its way in it is left alone, and so are two other pieces side by side
+        CHECK(pair(-0.5f) == 0.f);
+        CHECK(pair(-2.75f, 0x2000) == 0.f);
+        // The other way round
+        effect.EndPicture();
+        CHECK(effect.NoteBand(Piece{0x1000, -0.75f, 1.25f, 0.2f, 0.6f}, REACH) == 0.f);
+        CHECK(effect.NoteBand(Piece{0x1000, -2.75f, -0.75f, 0.2f, 0.6f}, REACH) == 4.f);
+        // One piece alone
+        effect.EndPicture();
+        CHECK(effect.NoteBand(Piece{0x1000, -0.75f, 1.25f, 0.2f, 0.6f}, REACH) == 0.f);
     }
 
     SECTION("A match's panel is laid out for the shape of its place") {

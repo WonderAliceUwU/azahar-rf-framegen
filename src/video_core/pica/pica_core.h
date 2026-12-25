@@ -274,8 +274,9 @@ private:
     void NoteMatchPiece(bool is_indexed);
     /// Hands over the triangles of a draw shaded here where a match's layout puts them
     /// (match_layout_policy.h): a strip of the bottom screen, or pieces of the top one. Or a
-    /// picture as large as the bottom screen, with black beside it (WideScreenPolicy)
-    enum class PlacedAs { Panel, Strip, Picture };
+    /// picture as large as the bottom screen, with black beside it (WideScreenPolicy), or a piece of
+    /// a band with another copy at its side (field_effect_policy.h)
+    enum class PlacedAs { Panel, Strip, Picture, Band };
     void DrawPlaced(std::vector<OutputVertex>& vertices, PlacedAs as);
     /// The same for a draw that goes to a side of the world (WideScales::shift)
     void DrawShifted(std::vector<OutputVertex>& vertices, f32 shift);

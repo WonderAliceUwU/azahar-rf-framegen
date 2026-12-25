@@ -299,6 +299,15 @@ void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, PlacedAs as) {
             vertex.pos.y = f24::FromFloat32(vertex.pos.y.ToFloat32() * factor);
         }
         AddTriangles(vertices);
+        if (as == PlacedAs::Band) {
+            const f32 copy = wide_screen.GetScales().copy;
+            for (std::size_t i = 0; i < whole.size(); ++i) {
+                vertices[i].pos.y =
+                    f24::FromFloat32((whole[i].pos.y.ToFloat32() - copy) * factor);
+            }
+            AddTriangles(vertices);
+            return;
+        }
         // What is at a strip's ends goes on to the sides of the screen. Beside a picture it is black
         // there, as much as the picture itself is to be seen.
         const auto end = [&](f32 at, f32 opposite, f32 from, f32 to) {

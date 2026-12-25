@@ -4,6 +4,9 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+#include <utility>
 #include "common/common_types.h"
 
 namespace Pica {
@@ -17,6 +20,11 @@ namespace Pica {
  * What tells them is one piece from top to bottom of the screen that reaches past a side: whatever is
  * drawn flat with the same plain texture belongs to it, and is stretched with it. A piece drawn
  * before that one goes by the picture before, where they all still waited out of view.
+ *
+ * A band that runs across the screen (behind the names before a street match) is the other case: two
+ * pieces, each as wide as the screen and the same, side by side. The game puts them back where they
+ * began once the second one's end comes to the edge of its own screen, which leaves a gap at the side
+ * of a wider one: another copy goes there (NoteBand).
  */
 class FieldEffectPolicy {
 public:
@@ -26,11 +34,15 @@ public:
         static constexpr f32 MIN_SIDE_NDC = 1.03f;
         /// Pictures without such a piece after which the effect is over.
         static constexpr u32 PICTURES_KEPT = 3;
+        /// How far a piece of a band may be off the width of the screen, or off the end of the other
+        /// piece: half a pixel.
+        static constexpr f32 BAND_TOLERANCE = 0.003f;
     };
 
     /// For each plain flat piece from top to bottom of the screen, but not from side to side
     void NoteFullHeight(PAddr texture, f32 max_side_ndc) noexcept {
-        if (max_side_ndc >= Thresholds::MIN_SIDE_NDC) {
+        // (Once it is known it may swing back: the bolt does, to 1.02)
+        if (Covers(texture) || max_side_ndc >= Thresholds::MIN_SIDE_NDC) {
             effect = texture;
             pictures_without = 0;
         }
@@ -47,6 +59,40 @@ public:
             effect = 0;
         }
         drawn = false;
+        last = {};
+    }
+
+    /// A flat piece with a picture on it, as a viewer sees it: x from the left, the screen from -1 to 1,
+    /// not cut off at the sides
+    struct BandPiece {
+        PAddr texture{};
+        f32 left{};
+        f32 right{};
+        f32 bottom{};
+        f32 top{};
+    };
+
+    /// For each such piece as wide as the bottom screen: how far to the right (negative: to the left)
+    /// of it another copy is to go, or 0. `reach` is where the wider screen ends (4/3 for 16:9).
+    [[nodiscard]] f32 NoteBand(const BandPiece& piece, f32 reach) noexcept {
+        constexpr f32 OFF = Thresholds::BAND_TOLERANCE;
+        constexpr f32 SCREEN = 2.f;
+        const BandPiece other = std::exchange(last, piece);
+        if (std::abs(piece.right - piece.left - SCREEN) > OFF || other.texture != piece.texture ||
+            other.bottom != piece.bottom || other.top != piece.top ||
+            (std::abs(other.right - piece.left) > OFF && std::abs(other.left - piece.right) > OFF)) {
+            return 0.f;
+        }
+        const f32 left = std::min(piece.left, other.left);
+        const f32 right = std::max(piece.right, other.right);
+        // (Where the band does not cover the game's own screen it is on its way in or out)
+        if (left > -1.f + OFF || right < 1.f - OFF) {
+            return 0.f;
+        }
+        if (right < reach) {
+            return right - piece.left;
+        }
+        return left > -reach ? left - piece.right : 0.f;
     }
 
     /// Whether a flat draw with this plain texture is part of the effect
@@ -59,6 +105,7 @@ public:
     }
 
 private:
+    BandPiece last{};
     PAddr effect{};
     u32 pictures_without{};
     bool drawn{};
