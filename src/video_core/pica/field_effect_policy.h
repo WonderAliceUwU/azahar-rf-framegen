@@ -75,18 +75,18 @@ public:
     /// For each such piece as wide as the bottom screen: how far to the right (negative: to the left)
     /// of it another copy is to go, or 0. `reach` is where the wider screen ends (4/3 for 16:9).
     [[nodiscard]] f32 NoteBand(const BandPiece& piece, f32 reach) noexcept {
-        constexpr f32 OFF = Thresholds::BAND_TOLERANCE;
-        constexpr f32 SCREEN = 2.f;
+        const f32 off = Thresholds::BAND_TOLERANCE;
+        const f32 screen = 2.f; // from -1 to 1
         const BandPiece other = std::exchange(last, piece);
-        if (std::abs(piece.right - piece.left - SCREEN) > OFF || other.texture != piece.texture ||
+        if (std::abs(piece.right - piece.left - screen) > off || other.texture != piece.texture ||
             other.bottom != piece.bottom || other.top != piece.top ||
-            (std::abs(other.right - piece.left) > OFF && std::abs(other.left - piece.right) > OFF)) {
+            (std::abs(other.right - piece.left) > off && std::abs(other.left - piece.right) > off)) {
             return 0.f;
         }
         const f32 left = std::min(piece.left, other.left);
         const f32 right = std::max(piece.right, other.right);
         // (Where the band does not cover the game's own screen it is on its way in or out)
-        if (left > -1.f + OFF || right < 1.f - OFF) {
+        if (left > -1.f + off || right < 1.f - off) {
             return 0.f;
         }
         if (right < reach) {
