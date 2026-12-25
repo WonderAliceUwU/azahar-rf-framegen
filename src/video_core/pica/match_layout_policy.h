@@ -18,7 +18,7 @@ namespace Pica {
  * The top screen's picture (scoreboard, duel panel) is laid out for the shape of the place it is
  * shown in, which it fills: its pieces keep their proportions about the middle, the scoreboard that
  * hangs from the upper edge stays there, and only what covers the screen from edge to edge (the
- * backdrop, a fade) is stretched.
+ * backdrop, whole or in four quarters, a fade) is stretched.
  *
  * On the bottom screen a strip as wide as the screen but not as high (the values of a duel, all in
  * one picture) keeps its proportions too, and its ends go on to the sides (SplitsStrip).
@@ -97,7 +97,8 @@ public:
         }
     }
 
-    [[nodiscard]] Placement Place(const Box& box) const noexcept {
+    /// Where a piece goes. `plain`: it is a plain colour, or nearly
+    [[nodiscard]] Placement Place(const Box& box, bool plain = false) const noexcept {
         Placement out;
         // (What waits past an edge is not to come into view)
         if (box.right <= -1.f || box.left >= 1.f || box.top <= -1.f || box.bottom >= 1.f) {
@@ -106,6 +107,9 @@ public:
         const f32 scale = std::clamp(place_ratio.load(std::memory_order_relaxed) /
                                          Thresholds::TOP_RATIO,
                                      1.f / Thresholds::MAX_SCALE, Thresholds::MAX_SCALE);
+        if (plain && IsBackdropTile(box)) {
+            return out;
+        }
         if (scale > 1.f) {
             if (box.left > -Thresholds::EDGE || box.right < Thresholds::EDGE) {
                 out.scale_x = 1.f / scale;
@@ -129,6 +133,14 @@ public:
     [[nodiscard]] static bool SplitsStrip(const Box& box) noexcept {
         return box.left <= -Thresholds::EDGE && box.right >= Thresholds::EDGE &&
                (box.bottom > -Thresholds::EDGE || box.top < Thresholds::EDGE);
+    }
+
+    /// Whether a plain piece is one of four that make up a backdrop: a quarter of the screen, in a
+    /// corner (the panel of a street match in Inazuma Eleven 2)
+    [[nodiscard]] static bool IsBackdropTile(const Box& box) noexcept {
+        constexpr f32 EDGE = Thresholds::EDGE;
+        return box.right - box.left >= EDGE && box.top - box.bottom >= EDGE &&
+               (box.left <= -EDGE || box.right >= EDGE) && (box.bottom <= -EDGE || box.top >= EDGE);
     }
 
 private:

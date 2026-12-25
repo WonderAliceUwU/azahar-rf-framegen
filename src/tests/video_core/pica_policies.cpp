@@ -421,6 +421,55 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK_FALSE(policy.IsWholePicture());
     }
 
+    SECTION("What covers the bottom screen in several pieces is stretched as one") {
+        WideScreenPolicy policy;
+        RegsInternal regs{};
+        ShaderSetup vs_setup{};
+        regs.rasterizer.viewport_size_x.Assign(ToF24Raw(120.f));
+        regs.rasterizer.viewport_size_y.Assign(ToF24Raw(160.f));
+        regs.texturing.main_config.texture0_enable.Assign(1);
+        policy.ParseConfig("field = bottom\nfield_flag = 100 200\nmatch_flag = 300 200\n");
+        policy.SetBottomFactor(0.75f);
+        policy.Field().SetDrawn(FieldScene::World);
+        // (On its side, as it is stored: left to right is up, bottom to top from right to left)
+        const auto flat = [&](u32 address, u32 size, f32 low, f32 high, f32 reach, u32 vertices) {
+            regs.texturing.texture0.address.Assign(address);
+            regs.texturing.texture0.width.Assign(size);
+            regs.texturing.texture0.height.Assign(16);
+            regs.pipeline.num_vertices = vertices;
+            return policy
+                .Decide(
+                    regs, vs_setup, [] { return false; },
+                    [&](DrawBox& box) {
+                        box = {low, high, -1.f, -0.15f, reach, 1.f, 1.f, 0.f, 0.f, reach};
+                        return true;
+                    })
+                .flat;
+        };
+        constexpr u32 BOLT = 0x1000;
+        // A small plain piece keeps its shape, and so does a bar at the side of the screen
+        CHECK(flat(BOLT, 8, -1.f, -0.454f, 1.057f, 4) == 0.75f);
+        CHECK(flat(BOLT, 8, -1.f, 1.f, 1.f, 4) == 0.75f);
+        CHECK(flat(BOLT, 8, -1.f, -0.454f, 1.057f, 4) == 0.75f);
+        // One from top to bottom and past the side: what has its texture goes with it, large or small
+        CHECK(flat(BOLT, 8, -1.f, 1.f, 1.057f, 4) == 1.f);
+        CHECK(flat(BOLT, 8, -1.f, -0.454f, 1.057f, 4) == 1.f);
+        CHECK(flat(BOLT, 8, 0.f, 0.f, 0.f, 12) == 1.f);
+        CHECK(flat(BOLT + 0x100, 8, -1.f, -0.454f, 1.057f, 4) == 0.75f);
+        // A picture is never such a piece
+        CHECK(flat(BOLT + 0x200, 64, -1.f, 1.f, 1.057f, 4) == 0.75f);
+        // Pictures nothing is drawn for leave it as it is, others without it end it
+        for (u32 i = 0; i < 20; ++i) {
+            policy.FieldEffect().EndPicture();
+        }
+        CHECK(flat(BOLT, 8, -1.f, -0.454f, 1.057f, 4) == 1.f);
+        for (u32 i = 0; i <= FieldEffectPolicy::Thresholds::PICTURES_KEPT; ++i) {
+            flat(BOLT + 0x100, 8, -1.f, -0.454f, 1.057f, 4);
+            policy.FieldEffect().EndPicture();
+        }
+        CHECK(flat(BOLT, 8, -1.f, -0.454f, 1.057f, 4) == 0.75f);
+    }
+
     SECTION("A match's panel is laid out for the shape of its place") {
         using Box = MatchLayoutPolicy::Box;
         using Placement = MatchLayoutPolicy::Placement;
@@ -436,6 +485,13 @@ TEST_CASE("WideScreenPolicy projection detection, config parsing, and draw decis
         CHECK(face.scale_x == 1.f);
         CHECK(near(face.scale_y, 0.8f));
         CHECK(face.offset_y == 0.f);
+        // A backdrop in quarters fills it too, if it is a plain colour
+        const Box quarter{-1.f, 0.f, -1.05f, 0.f};
+        CHECK(layout.Place(quarter, true) == Placement{});
+        CHECK(layout.Place(Box{0.f, 1.05f, 0.f, 1.05f}, true) == Placement{});
+        CHECK(near(layout.Place(quarter).scale_y, 0.8f));
+        CHECK(near(layout.Place(Box{-0.5f, 0.5f, -1.f, 0.f}, true).scale_y, 0.8f));
+        CHECK(near(layout.Place(Box{-1.f, 0.f, -0.5f, 0.5f}, true).scale_y, 0.8f));
         // One waiting past an edge stays out of view
         CHECK(layout.Place(Box{-0.1f, 0.1f, 1.f, 1.2f}) == Placement{});
 

@@ -222,6 +222,7 @@ u32 PicaCore::KeepRunImage(u32 slot, u32 draws) {
 void PicaCore::NoteTransfer() {
     if (!regs.display_transfer_config.is_texture_copy) {
         wide_screen.MatchLayout().EndPicture();
+        wide_screen.FieldEffect().EndPicture();
     }
     ListRepeat& repeat = *list_repeat;
     repeat.role_counts.clear();

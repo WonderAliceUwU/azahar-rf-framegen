@@ -12,6 +12,7 @@
 #include <string_view>
 #include "common/common_types.h"
 #include "video_core/pica/field_edge_policy.h"
+#include "video_core/pica/field_effect_policy.h"
 #include "video_core/pica/field_screen_policy.h"
 #include "video_core/pica/match_layout_policy.h"
 #include "video_core/pica/output_vertex.h"
@@ -170,6 +171,11 @@ public:
         return static_cast<f32>(-side) * (1.f / flat - 1.f);
     }
 
+    /// What covers the bottom screen in several pieces (field_effect_policy.h)
+    [[nodiscard]] FieldEffectPolicy& FieldEffect() noexcept {
+        return field_effect;
+    }
+
     /// How the flat pictures of a match are laid out (match_layout_policy.h)
     [[nodiscard]] MatchLayoutPolicy& MatchLayout() noexcept {
         return match_layout;
@@ -228,6 +234,7 @@ public:
         field.Reset();
         field_edges.Reset();
         match_layout.Reset();
+        field_effect.Reset();
         strip = false;
         whole_picture = false;
         scales = {};
@@ -550,6 +557,7 @@ public:
                             (half_width == 160.f && half_height == 120.f);
         if (bottom) {
             NoteBottomScreen();
+            field_effect.NoteDraw();
             current_factor = current_bottom_factor;
         }
         if (current_factor == 1.f) {
@@ -587,6 +595,12 @@ public:
             }
             const auto& om = regs.framebuffer.output_merger;
             const bool need_flat_check = keeps_flat_shape && !gpu_picture;
+            // (No address: no texture)
+            const PAddr plain_texture =
+                bottom && need_flat_check && regs.texturing.main_config.texture0_enable &&
+                        !HasPicture(regs)
+                    ? regs.texturing.texture0.GetPhysicalAddress()
+                    : 0;
             const bool need_perspective_check =
                 axis >= 0 && regs.lighting.disable &&
                 !(om.depth_test_enable && om.depth_write_enable);
@@ -616,6 +630,11 @@ public:
                             NoteFullScreenFlat();
                         }
                     }
+                    if (!full_screen_flat && plain_texture != 0 && IsFlatBox(box) &&
+                        box.left <= -Thresholds::FULL_SCREEN_EDGE &&
+                        box.right >= Thresholds::FULL_SCREEN_EDGE) {
+                        field_effect.NoteFullHeight(plain_texture, box.max_abs_y);
+                    }
                     if (need_perspective_check && IsFullScreenPerspectiveOverlay(regs, box)) {
                         out.x = 1.f;
                         out.y = 1.f;
@@ -629,6 +648,10 @@ public:
                 out.flat = 1.f;
                 full_screen_flat_verified = true;
                 NoteFullScreenFlat();
+            }
+            if (plain_texture != 0 && field_effect.Covers(plain_texture)) {
+                out.flat = 1.f;
+                full_screen_flat_verified = true;
             }
         }
         const bool lit_3d_mesh = IsLitPerspectiveMesh(regs);
@@ -673,6 +696,7 @@ private:
     FieldScreenPolicy field;
     FieldEdgePolicy field_edges;
     MatchLayoutPolicy match_layout;
+    FieldEffectPolicy field_effect;
     bool strip{};
     bool whole_picture{};
     bool draws_wide{};

@@ -227,6 +227,7 @@ void WideScreenPolicy::LoadPatch(u64 program_id) {
     field.Reset();
     field_edges.Reset();
     match_layout.Reset();
+    field_effect.Reset();
     // Games whose projection is not in the console's plain 5:3.
     struct KnownGame {
         u64 program_id;
@@ -329,6 +330,7 @@ void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, PlacedAs as) {
         return;
     }
 
+    const bool plain = !WideScreenPolicy::HasPicture(regs.internal);
     // A quad at a time where there are several (the letters of the names are one draw)
     const Topology topology = regs.internal.pipeline.triangle_topology;
     const bool lists = topology == Topology::List || topology == Topology::Shader;
@@ -346,7 +348,7 @@ void PicaCore::DrawPlaced(std::vector<OutputVertex>& vertices, PlacedAs as) {
             box.bottom = std::min(box.bottom, up(vertex) / w);
             box.top = std::max(box.top, up(vertex) / w);
         }
-        const auto place = wide_screen.MatchLayout().Place(box);
+        const auto place = wide_screen.MatchLayout().Place(box, plain);
         for (OutputVertex& vertex : piece) {
             const f32 w = vertex.pos.w.ToFloat32();
             vertex.pos.x = f24::FromFloat32(up(vertex) * place.scale_y + place.offset_y * w);
